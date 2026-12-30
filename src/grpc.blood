@@ -378,3 +378,54 @@ priv fn Api.blank(api: Api, s: Slot, outer: Vec<str>) -> str {
         _ => "0"
     }
 }
+
+/// The types of fields, by protobuf's numbers for them.
+priv const WIRE_KINDS: [str; 19] = ["", "double", "float", "int64", "uint64", "int32", "fixed64", "fixed32", "bool", "string", "group", "message", "bytes", "uint32", "enum", "sfixed32", "sfixed64", "sint32", "sint64"]
+/// With more methods than this, their messages are only listed for one service at a time.
+priv const METHODS_MAX: u64 = 20
+
+/// What an AI tool has to know to make a call: the methods, and the messages and enums they use. With a `service`, only its own.
+pub fn Api.about(api: Api, service: str) -> str {
+    let out = ""
+    let wanted: Vec<str> = []
+    let n: u64 = 0
+    for c in api.calls {
+        let path = c.path[std.num.min(1, c.path.len())..c.path.len()].clone()
+        if !service.is_empty() && path[0..path.find("/") ?? path.len()] != service { continue }
+        out.push("$path takes ${if c.sends_many { "many " } else { "" }}${bare_type(c.takes)}, gives ${if c.gets_many { "many " } else { "" }}${bare_type(c.gives)}\n")
+        for of in [c.takes.clone(), c.gives.clone()] { if !wanted.contains(of) { wanted.push(of.clone()) } }
+        n += 1
+    }
+    if n == 0 { return out }
+    if service.is_empty() && n > METHODS_MAX { return "$out\nPut only the name of a service after the server's address to see its messages too.\n" }
+    let i: u64 = 0
+    while i < wanted.len() {
+        let of = wanted[i].clone()
+        i += 1
+        for e in api.names {
+            if e.name != of { continue }
+            let all: Vec<str> = []
+            for (name, _) in e.all { all.push(name.clone()) }
+            out.push("\nenum ${bare_type(of)}: ${std.text.join(all, ", ")}")
+        }
+        let .Some(at) = api.shape(of) else { continue }
+        out.push("\nmessage ${bare_type(of)}:")
+        for s in api.shapes[at].slots {
+            let kind = if s.of.is_empty() { WIRE_KINDS[std.num.min(s.kind, 18)].clone() } else { bare_type(s.of) }
+            let next = s.of.clone()
+            if s.many {
+                kind = "list of $kind"
+                if api.shape(s.of) is .Some(m) && api.shapes[m].map && api.shapes[m].slots.len() == 2 {
+                    let value = api.shapes[m].slots[1].clone()
+                    next = value.of.clone()
+                    kind = "map of ${if value.of.is_empty() { WIRE_KINDS[std.num.min(value.kind, 18)].clone() } else { bare_type(value.of) }}"
+                }
+            }
+            if !next.is_empty() && !wanted.contains(next) { wanted.push(next) }
+            let others: Vec<str> = []
+            if s.choice is .Some(_) { for x in api.shapes[at].slots { if x.choice == s.choice && x.json != s.json { others.push(x.json.clone()) } } }
+            out.push("\n  ${s.json}: $kind${if others.is_empty() { "" } else { " (not with ${std.text.join(others, ", ")})" }}")
+        }
+    }
+    "$out\n"
+}

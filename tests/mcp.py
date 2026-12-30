@@ -1,10 +1,12 @@
-"""Uses the app as an MCP server, beside tests/server.py. Usage: mcp.py APP"""
+"""Uses the app as an MCP server, beside tests/server.py and tests/grpc. Usage: mcp.py APP"""
 import json
 import os
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 home = tempfile.mkdtemp()
 box = os.path.join(home, "Transfuse")
@@ -12,9 +14,22 @@ os.mkdir(box)
 with open(os.path.join(box, "Users.http"), "w", newline="") as f:
     f.write("GET localhost:8765/echo?api_key=k1\nAuthorization: Bearer s3cret\n\n")
 
+# Go builds these first.
+end = time.time() + 90
+for port in (8771, 8774):
+    while True:
+        try:
+            socket.create_connection(("127.0.0.1", port), 2).close()
+            break
+        except OSError:
+            assert time.time() < end, "tests/grpc isn't running"
+            time.sleep(0.2)
+
 env = dict(os.environ, HOME=home, USERPROFILE=home)
 app = subprocess.Popen([sys.argv[1], "mcp"], stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=env)
-threading.Timer(60, app.kill).start()
+timer = threading.Timer(60, app.kill)
+timer.daemon = True
+timer.start()
 count = 0
 
 
@@ -88,6 +103,33 @@ with open(os.path.join(box, "Up.http"), "w", newline="") as f:
 assert "k9" not in use("get_request", name="Up")[1]
 bad, text = use("send_saved_request", name="Up")
 assert not bad and "localhost:8765/echo" in text, text
+# gRPC, with the servers of tests/grpc.
+orders = "grpc://127.0.0.1:8771/shop.Orders"
+for url in ("grpc://127.0.0.1:8771", orders):
+    bad, text = use("send_request", url=url)
+    assert not bad and "shop.Orders/Chat takes many shop.Text, gives many shop.Text" in text and "enum shop.All.Size: SMALL, LARGE, LESS" in text and "stock: map of int32" in text, text
+bad, text = use("send_request", url=orders + "/Echo", body='{"text": "日本", "i64": "9007199254740993"}')
+assert not bad and text.startswith("Status 0 OK, ") and "日本" in text and '"9007199254740993"' in text, text
+bad, text = use("send_request", url=orders + "/Fail", body='{"n": 5}')
+assert not bad and text.startswith("Status 5 NOT_FOUND, ") and "no order, 100% sure: é" in text, text
+assert '"n": 42' in use("send_request", url=orders + "/Add", body='[{"n": 40}, {"n": 2}]')[1]
+bad, text = use("send_request", url=orders + "/Chat", headers={"X-A": "b"}, body='[{"text": "heads"}, {"text": "bye"}]')
+assert not bad and '"x-a": "b"' in text and "got bye" in text, text
+assert use("send_request", url=orders + "/Count", body='{"n": 3}')[1].count('"n"') == 3
+for url, body, want in [(orders + "/Nope", "", "Send to grpc://127.0.0.1:8771 to see its methods"), ("grpc://127.0.0.1:8771/shop.No", "", "There is no service shop.No"), (orders + "/Echo", '{"nope": 1}', "has no field called nope"), (orders + "/Echo", "[{}, {}]", "takes one message"), (orders + "/Add", '[{}, {"x": 1}]', "has no field called x"), ("grpc://127.0.0.1:8774/shop.Orders/Echo", "", "ask the user to save a request"), ("grpc://127.0.0.1:9/a.B/C", "", "refused the connection")]:
+    bad, text = use("send_request", url=url, body=body)
+    assert bad and want in text, text
+assert use("send_request", url=orders + "/Echo", headers={"# @proto " + own: ""})[0]
+proto = os.path.join(os.path.dirname(os.path.abspath(__file__)), "grpc", "shop.proto")
+os.mkdir(os.path.join(box, "Rpc"))
+for name, text in {"1 ok": "POST grpc://{{rpc}}/shop.Orders/Fail\n# @proto " + proto + "\n\n{}", "2 bad": "POST " + orders + "/Fail\n\n{\"n\": 7}", "3 token": "POST " + orders + "/Chat\nAuthorization: Bearer {{api_token}}\n\n{\"text\": \"heads\"}"}.items():
+    with open(os.path.join(box, "Rpc", name + ".http"), "w", newline="", encoding="utf-8") as f:
+        f.write(text)
+with open(os.path.join(box, "Local.env"), "a") as f:
+    f.write("rpc=127.0.0.1:8774\n")
+bad, text = use("run_folder", folder="Rpc")
+assert not bad and text.startswith("Sent 3 of 3 requests in Rpc. 1 had an error") and "Status 0 OK" in text and "Status 7 PERMISSION_DENIED" in text and "Bearer s3cret" in text, text
+assert use("send_saved_request", name="Rpc/1 ok")[1].startswith("Status 0 OK")
 app.stdin.close()
 assert app.wait(10) == 0
 print("RESULT mcp worked", flush=True)

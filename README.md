@@ -407,7 +407,7 @@ Headers are sent as metadata. Variables, checks, saved values and sign-ins with 
 - gRPC doesn't send a field that is `0`, `false` or empty, so the reply leaves it out.
 - Times and durations show as `seconds` and `nanos`.
 - A message that you send can be up to 4 MB, and one that comes up to 64 MB. Compressed messages aren't read.
-- A folder run leaves gRPC out, and AI tools can't make these calls.
+- A folder run in the window and `transfuse run` leave gRPC out. [AI tools](#use-it-from-ai-tools) can make these calls.
 
 Your system does the encryption and checks the server's certificate: Perl on a Mac, Schannel on Windows and OpenSSL on Linux.
 
@@ -567,6 +567,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Cookies:** requests from the AI tool never use the cookies that Transfuse keeps, and don't add any. The values of `Cookie` and `Set-Cookie` headers are hidden.
 - **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. Your [checks](#check-a-reply) work too, and the AI tool sees how they went. The AI tool can't add rules, or save a request that uses such a value.
 - **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
+- **gRPC:** the AI tool can send your saved [gRPC](#grpc) calls, also in a run of a folder, and make new ones. It can ask a server for its methods and messages if the server lists them. If it doesn't, save a request with its `.proto` file first, because the AI tool can't choose a file itself. A stream is stopped after 30 seconds or about 100 KB, and the AI tool gets what came until then.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
 - **Files:** the AI tool could still open `~/Transfuse` itself if you let it read your files.
 - **OAuth 2.0:** the AI tool can send a saved request that you have signed in to. If it needs your browser, it is told to ask you. It can't add an OAuth 2.0 sign-in itself.
@@ -622,7 +623,7 @@ The live tests send real requests to a small server:
 python3 tests/server.py &
 TRANSFUSE_LIVE=1 blood test
 python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line
-python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools
+python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools, also needs the gRPC servers below
 ```
 
 The gRPC tests need Go for their servers:

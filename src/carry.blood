@@ -17,6 +17,8 @@ pub struct Carry {
     env: str = "", vals: Map<str, str> = Map.new<str, str>(), miss: Vec<str> = []
     /// How the checks went, and whether one of them says that the status is right.
     checks: Vec<Judged> = [], expected: bool = false
+    /// Where this app is, for the gRPC calls of AI tools. Without it, there are none.
+    exe: Option<str> = .None
 }
 
 /// The rules, as they were typed.

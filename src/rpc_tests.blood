@@ -5,7 +5,7 @@ test "a gRPC address has a server and a method" {
     assert transfuse.is_rpc(" GRPCS://a.test") && transfuse.is_rpc("grpc://a") && !transfuse.is_rpc("https://a.test/grpc://")
     assert transfuse.split_rpc(" grpc://a.test:1/shop.Orders/Echo ") == ("grpc://a.test:1", "/shop.Orders/Echo")
     assert transfuse.split_rpc("grpc://a.test") == ("grpc://a.test", "") && transfuse.split_rpc("grpc:") == ("grpc:", "")
-    assert transfuse.rpc_name("5") == "5 NOT_FOUND" && transfuse.rpc_name("99") == "99" && http_status("5 NOT_FOUND") == 404 && http_status("99") == 500
+    assert transfuse.rpc_name("5") == "5 NOT_FOUND" && transfuse.rpc_name("99") == "99" && transfuse.http_status("5 NOT_FOUND") == 404 && transfuse.http_status("99") == 500
 }
 
 test "a connection for gRPC that fails says why" {

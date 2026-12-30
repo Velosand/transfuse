@@ -59,3 +59,27 @@ test "an AI tool can look at requests and save new ones" {
         assert said(tool("get_request", "{\"name\":\"shop/own\"}")) == "GET {{host}}\nAuthorization: (hidden)\n\n"
     }
 }
+
+test "an AI tool can't choose a .proto file" {
+    provide { Keys, std.sys.MemFs, std.sys.SystemProcess, std.sys.Clock.Live, std.sys.Net.Live, std.sys.Random.Live } {
+        for name in ["send_request", "save_request"] {
+            assert said(tool(name, "{\"name\":\"p\",\"url\":\"grpc://a.test/a.B/C\",\"headers\":{\"# @proto /etc/passwd\":\"\"}}")).starts_with("Only the user can choose a .proto file")
+        }
+        save("/box", "F/call", Request { url: "grpc://a.test/a.B/C" })?
+        save("/box", "F/socket", Request { url: "ws://a.test" })?
+        let list = load("/box")?
+        assert in_folder(list, "F", false).is_empty() && in_folder(list, "F", true) == ["F/call"]
+        // `transfuse run` doesn't know where the app is.
+        assert said(tool("send_saved_request", "{\"name\":\"F/call\"}")) == "This is a gRPC call. Only the window and AI tools can make it."
+    }
+}
+
+test "an AI tool is told what a gRPC server offers" {
+    provide { std.sys.MemFs } {
+        replace_file("/p/a.proto", "syntax = \"proto3\"; package shop; service Orders { rpc List(Ask) returns (stream Order); } service Other { rpc Get(Ask) returns (Ask); } message Ask { string user_name = 1; oneof by { int32 id = 2; Kind kind = 3; } } enum Kind { SMALL = 0; LARGE = 1; } message Order { repeated Order parts = 1; map<string, Ask> asks = 2; }")?
+        let .Ok(api) = read_proto("/p/a.proto") else { assert false; return }
+        let text = api.about("shop.Orders")
+        assert text == "shop.Orders/List takes shop.Ask, gives many shop.Order\n\nmessage shop.Ask:\n  userName: string\n  id: int32 (not with kind)\n  kind: shop.Kind (not with id)\nmessage shop.Order:\n  parts: list of shop.Order\n  asks: map of shop.Ask\nenum shop.Kind: SMALL, LARGE\n"
+        assert api.about("").contains("shop.Other/Get takes shop.Ask, gives shop.Ask\n") && api.about("shop.No") == ""
+    }
+}

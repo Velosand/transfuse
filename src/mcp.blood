@@ -5,27 +5,28 @@ namespace transfuse
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
 priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.17.0"}"#
-priv const ABOUT: str = "Transfuse keeps the user's HTTP requests. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
+priv const ABOUT: str = "Transfuse keeps the user's HTTP requests and gRPC calls. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 priv const HIDDEN: str = "(hidden)"
-priv const SHOWN_MAX: u64 = 100_000
+const SHOWN_MAX: u64 = 100_000
 priv const WAIT_MS: u64 = 60_000
 /// Many AI tools give up on an answer after a minute. A run starts nothing new after the first of these.
 priv const RUN_MS: u64 = 25_000
-priv const RUN_WAIT_MS: u64 = 30_000
+const RUN_WAIT_MS: u64 = 30_000
 
 priv const TOOLS: str = r#"[
 {"name":"list_requests","title":"List saved requests","description":"Lists the requests saved in Transfuse, with their names, methods and addresses. A name such as Shop/Users/List is in folders. Also says which environment is in use.","inputSchema":{"type":"object","properties":{},"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"get_request","title":"Read a saved request","description":"Shows a saved request with its headers and body. Values of sign-in headers are hidden.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":true,"openWorldHint":false}},
 {"name":"send_saved_request","title":"Send a saved request","description":"Sends a saved request with its sign-in and the values of the environment in use, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"name":{"type":"string","description":"A name from list_requests"}},"required":["name"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"run_folder","title":"Send every request in a folder","description":"Sends the saved requests in a folder and its subfolders, one after another in the order of their names, and returns each status and the start of each body. Use it to find out whether an API still works after a change: read the replies and judge them yourself, because a status of 200 can still have wrong data. It can change or delete data on the server, so look at the requests first.","inputSchema":{"type":"object","properties":{"folder":{"type":"string","description":"A folder, such as Shop or Shop/Users"},"start_at":{"type":"string","description":"The name of the request to start at, to go on after a run that stopped"}},"required":["folder"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
-{"name":"send_request","title":"Send a new request","description":"Sends an HTTP request without saving it, and returns the status, headers and body. It can change or delete data on the server.","inputSchema":{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","QUERY"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
+{"name":"send_request","title":"Send a new request","description":"Sends an HTTP request without saving it, and returns the status, headers and body. It can change or delete data on the server. For gRPC, use an address such as grpcs://example.com/shop.Orders/List, or grpc:// without encryption, with the message as JSON in body and the metadata in headers. The method is ignored. If the call takes many messages, body can be a list of them. To see what a gRPC server offers and what its messages look like, send to grpcs://example.com or grpcs://example.com/shop.Orders.","inputSchema":{"type":"object","properties":{"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","QUERY"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":true,"openWorldHint":true}},
 {"name":"save_request","title":"Save a request","description":"Saves a new request in Transfuse without sending it. Put it in folders with a name such as Shop/Users/List. {{name}} is filled in from the user's environment when it is sent, but not for tokens or passwords. It never replaces one: if the name is taken, the new one gets a number.","inputSchema":{"type":"object","properties":{"name":{"type":"string"},"method":{"type":"string","enum":["GET","POST","PUT","PATCH","DELETE","HEAD","OPTIONS","QUERY"],"default":"GET"},"url":{"type":"string"},"headers":{"type":"object","additionalProperties":{"type":"string"}},"body":{"type":"string"}},"required":["name","url"],"additionalProperties":false},"annotations":{"readOnlyHint":false,"destructiveHint":false,"openWorldHint":false}}
 ]"#
 
 /// Answers messages, one a line, until the other side closes the input.
-pub fn serve(folder: str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } fails { std.sys.IoError } {
+/// `exe` is where this app is.
+pub fn serve(folder: str, exe: str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.sys.Net, std.sys.Random } fails { std.sys.IoError } {
     let held = std.bytes.Bytes.new()
-    let carry = Carry {}
+    let carry = Carry { exe: .Some(exe.clone()) }
     while true {
         let from_ = held.len()
         if std.sys.Stdio.read_in(mut held)? == 0 { return }
@@ -145,6 +146,8 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry)
     if !own && sign_in_of(r.headers).0 == .OAuth { return .Some((false, "Only the user can set up an OAuth 2.0 sign-in. Leave it out, and they can add it in Transfuse.")) }
     // Any file on this computer could otherwise go to any server.
     if !own && r.reads_files() { return .Some((false, "Only the user can add a file to a request. Leave it out, and they can choose one in Transfuse, under Body.")) }
+    // It would be read, and what is wrong with it would be told.
+    if !own && proto_in(r.headers) is .Some(_) { return .Some((false, "Only the user can choose a .proto file. Leave it out, and they can do it in Transfuse, in the Message tab.")) }
     if name == "save_request" {
         // A line break in an address would become a header in the file.
         r.url = r.url.replace("\r", "").replace("\n", "")
@@ -166,7 +169,7 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry)
         pack(mut r, plain, Map.new<str, str>(), false)
         if !r.parts.is_empty() { r.body = "" }
         // Only a request that is saved says who the user is.
-        deliver(folder, r, proxy_config(folder), WAIT_MS)
+        deliver(folder, r, proxy_config(folder), WAIT_MS, carry.exe)
     }
     match got { .Ok(reply) => .Some((true, "${missed(carry)}${told(reply)}")), .Err(why) => .Some((false, why)) }
 }
@@ -200,15 +203,15 @@ priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry
         ready = signed(folder, full, now_s()).0
     }
     if sign_in_of(ready.headers).0 == .OAuth { return .Err("Not sent. The sign-in gave no token that can be used.") }
-    let got = deliver(folder, ready, route_config(folder, ready), most)
+    let got = deliver(folder, ready, route_config(folder, ready), most, carry.exe)
     if got is .Ok(reply) && reply.status == 401 { expire_token(folder, full) }
     got
 }
 
 /// Sends a request and waits for the reply, but not longer than `most` milliseconds.
-priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64, exe: Option<str>) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
     if is_socket(r.url) { return .Err("This is a WebSocket. Only the user can open it, in Transfuse's window.") }
-    if is_rpc(r.url) { return .Err("This is a gRPC call. For now, only the user can make it, in Transfuse's window.") }
+    if is_rpc(r.url) { return if exe is .Some(exe) { call_rpc(folder, r, most, exe) } else { .Err("This is a gRPC call. Only the window and AI tools can make it.") } }
     if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
     let way = match way { .Ok(text) => with_key(text)?, .Err(why) => return .Err(why.clone()) }
     let started: Option<Wire> = try Wire.start_with(r, way)
@@ -229,10 +232,10 @@ priv fn deliver(folder: str, r: Request, way: Result<str, str>, most: u64) -> Re
     if got.status == 0 { .Err(got.error.clone()) } else { .Ok(got) }
 }
 
-/// The saved requests in a folder and in the folders inside it, without WebSockets and gRPC. They are in the order of the list.
-pub fn in_folder(list: Vec<Saved>, dir: str) -> Vec<str> {
+/// The saved requests in a folder and in the folders inside it, without WebSockets, and without gRPC unless `rpc`. They are in the order of the list.
+pub fn in_folder(list: Vec<Saved>, dir: str, rpc: bool) -> Vec<str> {
     let out: Vec<str> = []
-    for s in list { for d in folders_of(s.name) { if same_name(d, dir) && !beyond_curl(s.request.url) { out.push(s.name.clone()) } } }
+    for s in list { for d in folders_of(s.name) { if same_name(d, dir) && !is_socket(s.request.url) && (rpc || !is_rpc(s.request.url)) { out.push(s.name.clone()) } } }
     out
 }
 
@@ -243,7 +246,7 @@ pub fn went_well(status: i64) -> bool { status > 0 && status < 400 }
 priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carry: Carry) -> (bool, str) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let dir = text_of(args, "folder").trim().clone()
     while dir.ends_with("/") { dir = dir[0..dir.len() - 1].clone() }
-    let names = in_folder(list, dir)
+    let names = in_folder(list, dir, true)
     if names.is_empty() { return (false, "There are no requests in a folder named \"$dir\". Use list_requests to see the names.") }
     let from_ = text_of(args, "start_at")
     let first: u64 = 0
@@ -265,7 +268,7 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
             .Ok(reply) => {
                 if !carry.well(reply.status) { bad += 1 }
                 out.push(missed(carry))
-                out.push("Status ${reply.status}, ${time_text(reply.micros)}, ${size_text(reply.body.len())}\n")
+                out.push("Status ${status_of(reply)}, ${time_text(reply.micros)}, ${size_text(reply.body.len())}\n")
                 let text = if reply.readable() is .Some((text, _)) { text } else { "The body isn't text." }
                 let most = std.num.min(if carry.well(reply.status) { 1500 } else { 4000 }, std.num.max(out.len(), SHOWN_MAX) - out.len())
                 if text.len() > most { text = "${text[0..std.text.floor_char_boundary(text, most)]}\n(cut off, send_saved_request shows all of it)" }
@@ -281,9 +284,12 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
     (true, "$head$out")
 }
 
+/// Such as `404`, or `5 NOT_FOUND` for gRPC.
+priv fn status_of(r: Reply) -> str { if r.rpc.is_empty() { "${r.status}" } else { r.rpc.clone() } }
+
 /// A reply as text: the status line, the headers, an empty line and the body.
 priv fn told(r: Reply) -> str {
-    let out = "Status ${r.status}, ${time_text(r.micros)}, ${size_text(r.body.len())}\n"
+    let out = "Status ${status_of(r)}, ${time_text(r.micros)}, ${size_text(r.body.len())}\n"
     for line in r.head.replace("\r", "").lines() {
         let colon = line.find(":") ?? 0
         if colon == 0 { continue }

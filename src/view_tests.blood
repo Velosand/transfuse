@@ -442,7 +442,7 @@ test "a WebSocket is typed, opened, used and closed in the window" {
         assert r.s.saved[0].request.to_file() == "GET wss://a.test/live\n\n{\"a\": 1}"
         // A run leaves it out.
         r.s.saved[0].name = "F/a"
-        assert transfuse.in_folder(r.s.saved, "F").is_empty()
+        assert transfuse.in_folder(r.s.saved, "F", false).is_empty()
     }
 }
 
@@ -488,7 +488,7 @@ test "a gRPC method is chosen, called and finished in the window" {
         assert r.s.saved[0].request.to_file().starts_with("POST grpc://a.test/a.B/Many\n# @proto /box/a.proto\n")
         // A run leaves it out.
         r.s.saved[0].name = "F/a"
-        assert transfuse.in_folder(r.s.saved, "F").is_empty()
+        assert transfuse.in_folder(r.s.saved, "F", false).is_empty()
     }
 }
 

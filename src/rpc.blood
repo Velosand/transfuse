@@ -7,9 +7,6 @@ pub fn is_rpc(url: str) -> bool {
     low.starts_with("grpc://") || low.starts_with("grpcs://")
 }
 
-/// Whether the address is for something that stays open and that curl can't do.
-pub fn beyond_curl(url: str) -> bool { is_socket(url) || is_rpc(url) }
-
 /// The address up to the method, which stands for the server, and the method. Such as `grpc://a.test` and `/shop.Orders/List`.
 pub fn split_rpc(url: str) -> (str, str) {
     let url = url.trim()
@@ -313,4 +310,86 @@ priv fn Rpc.end(mut w: Rpc, mut news: Vec<RpcNews>) -> bool {
 pub fn Rpc.drop(move w: Rpc) needs { std.sys.Process } {
     let Rpc { pipe, .. } = move w
     Pipe.drop(move pipe)
+}
+
+/// Makes a whole call for an AI tool, but doesn't wait longer than `most` milliseconds. `exe` is where this app is.
+/// A call that takes many messages can have them as a list in the body. An address without a method asks what the server offers.
+fn call_rpc(folder: str, r: Request, most: u64, exe: str) -> Result<Reply, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let (base, path) = split_rpc(r.url)
+    let method = path[std.num.min(1, path.len())..path.len()].clone()
+    while method.ends_with("/") { method = method[0..method.len() - 1].clone() }
+    let only_ask = !method.contains("/")
+    let began = now_ms()
+    let api: Option<Api> = .None
+    if proto_in(r.headers) is .Some(file) {
+        let known = match read_proto(file) { .Ok(known) => known, .Err(why) => return .Err(why) }
+        if only_ask { return offered(known, method, base, began) }
+        if known.call(path) is .None { return .Err("The .proto file has no method $method. Send to $base to see its methods.") }
+        api = .Some(known)
+    }
+    let r = r.clone()
+    let more: Vec<std.json.Value> = []
+    if r.body.trim().starts_with("[") {
+        let all: Option<std.json.Value> = try std.json.decode_value_bytes(std.bytes.of_str("{\"all\":${r.body}}"), 200)
+        more = list_of(all ?? .Null, "all")
+        if !more.is_empty() { r.body = more[0].encode(); let _ = try more.remove(0) }
+    }
+    let w = Rpc.open(r, only_ask, api, exe)?
+    if !only_ask { count_sent(folder) }
+    let came: Vec<str> = []
+    let size: u64 = 0
+    let many = false
+    let got: Option<Result<Reply, str>> = .None
+    while got is .None {
+        let news: Vec<RpcNews> = []
+        let _ = w.pump(mut news)
+        for n in move news {
+            match move n {
+                .Learned(known) => if only_ask { got = .Some(offered(known, method, base, began)) }
+                .Called(call) => {
+                    many = call.gets_many
+                    if !more.is_empty() && !call.sends_many { got = .Some(.Err("Stopped. $method takes one message, not a list.")) }
+                    for v in more { if got is .None && w.say(v.encode()) is .Some(why) { got = .Some(.Err("Stopped. $why")) } }
+                    w.finish()
+                }
+                .Came(text) => { size += text.len(); came.push(move text) }
+                .Ended { status, said, head } => {
+                    let text = if many { listed(came) } else if came.is_empty() { "" } else { came[0].clone() }
+                    if !status.starts_with("0 ") { text = if came.is_empty() { said } else { "$text\n$said" } }
+                    got = .Some(.Ok(rpc_reply(status, head, text, began)))
+                }
+                .Failed(why) => got = .Some(.Err(why.replace("Choose one in the Message tab.", "Send to $base to see its methods.").replace("choose the server's .proto file in the Message tab", "ask the user to save a request with the server's .proto file, which they choose in the Message tab")))
+            }
+        }
+        if got is .Some(_) { break }
+        // A stream can go on for ever, so what came is the reply.
+        let late = now_ms() > began + (if many { std.num.min(most, RUN_WAIT_MS) } else { most })
+        if many && !came.is_empty() && (late || size > SHOWN_MAX) { got = .Some(.Ok(Reply { status: 200, ..rpc_reply("not known, because Transfuse stopped the call after ${came.len()} messages", w.head, listed(came), began) })) }
+        else if late { got = .Some(.Err("There was no complete reply within ${(now_ms() - began) / 1000} seconds.")) }
+        else { std.sys.Clock.sleep(std.time.millis(2)) }
+    }
+    Rpc.drop(move w)
+    got ?? .Err("The connection was lost")
+}
+
+priv fn listed(came: Vec<str>) -> str { "[${std.text.join(came, ",\n")}]" }
+
+priv fn rpc_reply(rpc: str, head: str, text: str, began: u64) -> Reply needs { std.sys.Clock } {
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(std.bytes.of_str(text))
+    Reply { status: http_status(rpc), micros: (now_ms() - began).to_i64() * 1000, head: head.clone(), body: std.bytes.Bytes.into_vec(move body), rpc: rpc.clone() }
+}
+
+/// What a server or a `.proto` file offers, as a reply.
+priv fn offered(api: Api, service: str, base: str, began: u64) -> Result<Reply, str> needs { std.sys.Clock } {
+    let text = api.about(service)
+    if text.is_empty() { return .Err(if service.is_empty() { "$base offers no methods." } else { "There is no service $service. Send to $base to see what there is." }) }
+    .Ok(rpc_reply("0 OK", "", text, began))
+}
+
+/// The HTTP status that stands for gRPC's own: https://github.com/googleapis/googleapis/blob/master/google/rpc/code.proto
+pub fn http_status(rpc: str) -> i64 {
+    match rpc[0..rpc.find(" ") ?? rpc.len()] {
+        "0" => 200, "1" => 499, "3" | "9" | "11" => 400, "4" => 504, "5" => 404, "6" | "10" => 409, "7" => 403, "8" => 429, "12" => 501, "14" => 503, "16" => 401, _ => 500
+    }
 }

@@ -297,6 +297,7 @@ jobs:
           uname -m
           ditto -x -k build/transfuse-mac-x86_64.zip build
           nohup python3 tests/server.py >/dev/null 2>&1 &
+          nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
           for i in $(seq 60); do curl -sS -m 5 localhost:8765/seen && break; sleep 1; done
           python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse
           python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse
