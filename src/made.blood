@@ -1,0 +1,73 @@
+/// Values that the app makes itself, new for each place in each request, under the names that Postman has for them.
+namespace transfuse
+
+pub const MADE: [str; 5] = ["$$guid", "$$randomUUID", "$$timestamp", "$$isoTimestamp", "$$randomInt"]
+
+fn is_made(name: str) -> bool {
+    for m in MADE { if m == name { return true } }
+    false
+}
+
+/// The text with these values in place of their names.
+pub fn with_made(text: str) -> str needs { std.sys.Random, std.sys.Clock } {
+    if !text.contains("{{") { return text.clone() }
+    let out = ""
+    let at: u64 = 0
+    while (try text.find_from("{{", at)) is .Ok(open) {
+        let close = text.find_from("}}", open) ?? text.len()
+        if close == text.len() { break }
+        let name = text[open + 2..close].trim().clone()
+        if is_made(name) {
+            out.push(text[at..open])
+            out.push(make(name))
+            at = close + 2
+        } else {
+            // The next name can start inside brackets that are only a part of a body.
+            out.push(text[at..open + 1])
+            at = open + 1
+        }
+    }
+    out.push(text[at..text.len()])
+    out
+}
+
+/// The request with them, right before it is sent.
+pub fn Request.made(r: Request) -> Request needs { std.sys.Random, std.sys.Clock } {
+    let out = Request { url: with_made(r.url), headers: with_made(r.headers), body: with_made(r.body), ..r.clone() }
+    for i in 0..out.parts.len() { if !out.parts[i].file { out.parts[i].value = with_made(out.parts[i].value) } }
+    out
+}
+
+priv fn make(name: str) -> str needs { std.sys.Random, std.sys.Clock } {
+    match name {
+        "$$timestamp" => "${now_s()}"
+        "$$isoTimestamp" => {
+            let ms = std.time.wall_ns() / 1_000_000
+            let s = (ms / 1000 % 86_400).to_u64()
+            let d = std.time.civil_from_days(ms / 86_400_000)
+            let part = (ms % 1000).to_u64()
+            "${d.year}-${two_digits(d.month.to_u64())}-${two_digits(d.day.to_u64())}T${two_digits(s / 3600)}:${two_digits(s / 60 % 60)}:${two_digits(s % 60)}.${part / 100}${part / 10 % 10}${part % 10}Z"
+        }
+        _ => {
+            let got: Option<Vec<u8>> = try std.sys.Random.bytes(16)
+            let .Some(b) = got else { return "{{$name}}" }
+            // From 0 to 1000, like in Postman.
+            if name == "$$randomInt" { return "${(b[0].to_u64() * 65_536 + b[1].to_u64() * 256 + b[2].to_u64()) % 1001}" }
+            uuid(b)
+        }
+    }
+}
+
+/// Version 4, which is random.
+priv fn uuid(b: Vec<u8>) -> str {
+    let digits = "0123456789abcdef"
+    let out = ""
+    for i in 0..16 {
+        let n = b[i].to_u64()
+        if i == 6 { n = 64 + n % 16 } else if i == 8 { n = 128 + n % 64 }
+        if i == 4 || i == 6 || i == 8 || i == 10 { out.push("-") }
+        out.push(digits[n / 16..n / 16 + 1])
+        out.push(digits[n % 16..n % 16 + 1])
+    }
+    out
+}

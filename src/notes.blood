@@ -1,0 +1,21 @@
+/// What is different about one request. Each is a line among its headers, like a check, and isn't sent.
+namespace transfuse
+
+/// Takes any certificate of the server, such as one that a developer signed.
+pub const INSECURE: str = "# @insecure"
+/// Shows a redirect in place of following it.
+pub const STAY: str = "# @no-redirect"
+/// Doesn't use the sign-in of its folder.
+pub const NO_SIGN_IN: str = "# @no-sign-in"
+
+pub fn has_note(headers: str, note: str) -> bool {
+    for line in headers.lines() { if line.trim() == note { return true } }
+    false
+}
+
+pub fn with_note(headers: str, note: str, on: bool) -> str {
+    let out: Vec<str> = []
+    for line in headers.lines() { if line.trim() != note { out.push(line.clone()) } }
+    if on { out.push(note.clone()) }
+    std.text.join(out, "\n")
+}

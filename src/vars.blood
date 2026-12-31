@@ -89,8 +89,8 @@ pub fn filled(folder: str, name: str, env: str, r: Request) -> (Request, Option<
 
 /// The same, with the values from replies and from a data file. These win over the ones in files.
 pub fn filled_with(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> (Request, Option<str>) needs { std.sys.Fs } {
-    let vars = values_for(folder, name, env)
-    for key in more.keys() { if more.lookup(key) is .Some(value) { vars.insert(key.clone(), value) } }
+    let vars = values_with(folder, name, env, more)
+    let r = signed_around(folder, name, r)
     let form = false
     let out = Request { method: r.method.clone(), url: one_line(fill(r.url, vars, false)) }
     let sent = r.url.clone()
@@ -106,8 +106,22 @@ pub fn filled_with(folder: str, name: str, env: str, more: Map<str, str>, r: Req
     }
     pack(mut out, r, vars, form)
     // What a server or a data file gave can have brackets that aren't names, so this looks before they are filled in.
-    for left in left_in(fill_own(sent, vars, false)) { if !vars.contains(left) { return (out, .Some(left.clone())) } }
+    for left in left_in(fill_own(sent, vars, false)) { if !vars.contains(left) && !is_made(left) { return (out, .Some(left.clone())) } }
     (out, .None)
+}
+
+/// All values for a request, with the ones from replies and from a data file.
+pub fn values_with(folder: str, name: str, env: str, more: Map<str, str>) -> Map<str, str> needs { std.sys.Fs } {
+    let vars = values_for(folder, name, env)
+    for key in more.keys() { if more.lookup(key) is .Some(value) { vars.insert(key.clone(), value) } }
+    vars
+}
+
+/// The first name in the body that has no value. Such a request is sent, because brackets can also be part of a text.
+pub fn loose_in(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> Option<str> needs { std.sys.Fs } {
+    let vars = values_with(folder, name, env, more)
+    for left in left_in(fill_own(r.body, vars, false)) { if !vars.contains(left) && !is_made(left) { return .Some(left.clone()) } }
+    .None
 }
 
 /// A line break in a value would start another header.

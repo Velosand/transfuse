@@ -8,9 +8,10 @@ pub struct Chord { ch: u32, shift: bool = false }
 priv const RETURN: u32 = 13
 
 /// What has keys, how `.view` calls it, and its keys at first.
-pub const DEEDS: [str; 8] = ["Send", "New request", "Save", "Settings", "Zoom in", "Zoom out", "Zoom back to 100%", "Find in the text"]
-const DEED_WORDS: [str; 8] = ["send", "new", "save", "settings", "zoom-in", "zoom-out", "zoom-back", "find"]
-pub const CHORDS: [Chord; 8] = [Chord { ch: 13 }, Chord { ch: 'n' }, Chord { ch: 's' }, Chord { ch: ',' }, Chord { ch: '+' }, Chord { ch: '-' }, Chord { ch: '0' }, Chord { ch: 'f' }]
+pub const DEEDS: [str; 13] = ["Send", "New request", "Save", "Settings", "Zoom in", "Zoom out", "Zoom back to 100%", "Find in the text", "Duplicate", "Go to the address", "Search the list", "Next request", "Previous request"]
+const DEED_WORDS: [str; 13] = ["send", "new", "save", "settings", "zoom-in", "zoom-out", "zoom-back", "find", "duplicate", "address", "search", "next", "previous"]
+pub const CHORDS: [Chord; 13] = [Chord { ch: 13 }, Chord { ch: 'n' }, Chord { ch: 's' }, Chord { ch: ',' }, Chord { ch: '+' }, Chord { ch: '-' }, Chord { ch: '0' }, Chord { ch: 'f' }
+    Chord { ch: 'd' }, Chord { ch: 'l' }, Chord { ch: 'k' }, Chord { ch: 'j' }, Chord { ch: 'j', shift: true }]
 
 /// The key that goes with all of them.
 pub const COMMAND: str = if MAC { "Command" } else { "Ctrl" }
@@ -69,6 +70,16 @@ pub fn chord_of(key: ui.KeyIn, mods: ui.Mods) -> Result<Chord, str> {
 pub fn taken_by(all: [Chord], c: Chord, but: u64) -> Option<str> {
     for i in 0..all.len() { if i != but && all[i] == c { return .Some(DEEDS[i].clone()) } }
     .None
+}
+
+/// Keys for the deeds that aren't in the file, because they came later. Whoever gave theirs to something else before keeps that.
+fn settle(mut all: [Chord; 13], given: Vec<u64>) {
+    for i in 7..DEEDS.len() {
+        if given.contains(i) || taken_by(all, all[i], i) is .None { continue }
+        let ways: Vec<Chord> = [Chord { ch: all[i].ch, shift: true }]
+        for ch in "bdegijkloprtuw".chars() { ways.push(Chord { ch, shift: true }) }
+        for c in ways { if taken_by(all, c, i) is .None { all[i] = c; break } }
+    }
 }
 
 /// Such as `shift n`, for `.view`.

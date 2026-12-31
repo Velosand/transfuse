@@ -15,6 +15,31 @@ pub fn cookies_in(folder: str) -> Option<u64> needs { std.sys.Fs } {
     .Some(n)
 }
 
+@derive(Eq)
+pub struct Cookie { domain: str, path: str, name: str, value: str, line: str }
+
+/// The cookies there are now, sorted by site.
+pub fn cookie_list(folder: str) -> Vec<Cookie> needs { std.sys.Fs } {
+    let out: Vec<Cookie> = []
+    for line in (read_text(std.path.join(folder, COOKIES)) ?? "").lines() {
+        let parts = line.split("\t")
+        if parts.len() != 7 || (line.starts_with("#") && !line.starts_with("#HttpOnly_")) { continue }
+        let domain = parts[0].replace("#HttpOnly_", "")
+        if domain.starts_with(".") { domain = domain[1..domain.len()].clone() }
+        out.push(Cookie { domain, path: parts[2].clone(), name: parts[5].clone(), value: parts[6].clone(), line: line.clone() })
+    }
+    out.sort_by({ a, b => std.text.cmp("${a.domain} ${a.name}", "${b.domain} ${b.name}") })
+    out
+}
+
+/// Removes one of them. Says whether that worked.
+pub fn drop_cookie(folder: str, c: Cookie) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(folder, COOKIES)
+    let left = ""
+    for line in (read_text(path) ?? "").lines() { if line != c.line { left.push("$line\n") } }
+    keep_private(path, left)
+}
+
 /// Removes all cookies, and turns them on or off. Says whether that worked.
 pub fn clear_cookies(folder: str, on: bool) -> bool needs { std.sys.Fs } {
     keep_private(std.path.join(folder, COOKIES), if on { "" } else { "off\n" })

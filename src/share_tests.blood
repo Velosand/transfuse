@@ -161,3 +161,13 @@ test "a file from someone else can't reach further than its requests" {
         assert notes.len() >= 3
     }
 }
+
+test "the sign-in of a folder goes along with its requests, and its secret only if the user ticks that" {
+    provide { Keys, std.sys.MemFs } {
+        let list: Vec<Saved> = [Saved { name: "Shop/A", request: Request { url: "a.test" } }, Saved { name: "Shop/B", request: Request { url: "a.test", headers: NO_SIGN_IN.clone() } }]
+        assert keep_folder_sign("/box", "Shop", "Authorization: Bearer s3c1")
+        assert !share("/box", "", "Shop", "Shop", list, ticks(NONE)).text.contains("s3c1")
+        let back = import_backup(given(share("/box", "", "Shop", "Shop", list, ticks(ALL)).text), [])
+        for s in back.list { assert s.request.headers.contains("Bearer s3c1") == s.name.ends_with("A") }
+    }
+}

@@ -4,7 +4,7 @@ fn sample() -> transfuse.Reply {
     transfuse.Reply { status: 200, micros: 1500, head: "HTTP/1.1 200\r\nA: b\r\n\r\n", body: std.bytes.of_str("{\"a\":1}") }
 }
 
-priv fn tell(mut s: App, move msg: Msg) needs { std.sys.Fs } {
+fn tell(mut s: App, move msg: Msg) needs { std.sys.Fs } {
     let cmds = ui.Cmds.new<Msg>()
     s.update(move msg, mut cmds)
 }
@@ -309,7 +309,7 @@ test "a reply is saved as it came" {
     }
 }
 
-priv fn json_reply(text: str) -> transfuse.Reply { transfuse.Reply { status: 200, body: std.bytes.of_str(text) } }
+fn json_reply(text: str) -> transfuse.Reply { transfuse.Reply { status: 200, body: std.bytes.of_str(text) } }
 
 test "a value from one reply goes into the next request" {
     provide { std.sys.MemFs } {

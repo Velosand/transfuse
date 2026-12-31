@@ -6,7 +6,7 @@ pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Sent, Rows,
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
-pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op, Call }
+pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op, Call, More, FolderAuth, FolderGrant }
 
 /// A line between two parts of the window: after the list, or after the request.
 @derive(Copy, Eq)
@@ -39,6 +39,13 @@ priv struct Back { list: Vec<transfuse.Kept>, requests: u64, changed: u64 }
 /// `name` is the request, or nothing for the whole folder. `with` has the boxes that are ticked.
 pub struct Sharing { dir: str = "", name: str = "", with: Vec<bool>, found: Vec<u64>, notes: Vec<str> = [], said: str = "", offer: Option<transfuse.Offer> = .None }
 
+/// The pop-up about a folder: its place as it was typed, its sign-in, and what went wrong.
+pub struct About { dir: str, typed: str, sign: str = "", sure: bool = false, trouble: str = "" }
+
+/// The names that fit what is typed after `{{`, with their values. `side` is the pane, or nothing for the address.
+/// They go in from `at` to `end`.
+pub struct Hint { side: Option<Which>, at: u64, end: u64, list: Vec<(str, str)>, mark: u64 = 0 }
+
 pub enum Msg {
     Start
     New
@@ -50,6 +57,36 @@ pub enum Msg {
     Find(str)
     Delete
     Name(str)
+    /// Brings the last deleted request or folder back, or takes the line about it away.
+    Undo
+    Forget
+    /// A copy of the open request, beside it.
+    Duplicate
+    /// The address, the search in the list, the first request it finds, and the request after or before the open one.
+    ToUrl
+    ToFind
+    OpenFirst
+    Step(bool)
+    /// Opens the pop-up about a folder, or closes it.
+    About(Option<str>)
+    AboutName(str)
+    AboutKeep
+    AboutDelete
+    AboutSign { name: str, value: str }
+    /// Lays out the JSON in the body.
+    Tidy
+    /// Sends again without checking the certificate, from now on.
+    Trust
+    /// Shows only this part of the reply.
+    Filter(str)
+    /// Shows or hides where the time went.
+    Times
+    /// Moves through the suggested names, takes one, or closes them.
+    HintMark(u64)
+    HintTake(u64)
+    HintShut
+    /// Removes a cookie, by its place in the list.
+    DropCookie(u64)
     Menu(Pick)
     /// A click on nothing, which closes the menu.
     Shut
@@ -193,13 +230,14 @@ priv struct Asked { typed: str = "", full: str = "" }
 
 /// What the reply's status line shows.
 /// `rpc` is the answer of a gRPC call, such as `5 NOT_FOUND`.
-pub struct Result { rpc: str, status: i64, micros: i64, bytes: u64, error: str, revision: u64 }
+/// `loose` is a name in the body that had no value.
+pub struct Result { rpc: str, status: i64, micros: i64, bytes: u64, error: str, revision: u64, times: Vec<i64> = [], loose: str = "" }
 
 /// The last reply of a request that isn't open, for when the user goes back to it. `file` is the request as it was.
 priv struct Shelved {
     name: str, file: str, env: str, stale: bool, result: Result, raw: Option<Vec<u8>>
     reply: transfuse.Code, reply_head: transfuse.Code, sent: transfuse.Code
-    look: Option<transfuse.Look>, held: Option<transfuse.Request>
+    look: Option<transfuse.Look>, filter: str, held: Option<transfuse.Request>
     checks: Vec<transfuse.Judged>, miss: Vec<str>
 }
 
@@ -356,7 +394,22 @@ pub struct App {
     dirty: bool = false
     saving: bool = false
     sure: bool = false
+    /// What was deleted last, and whether it is a folder.
+    gone: Option<(str, bool)> = .None
+    about: Option<About> = .None
+    hint: Option<Hint> = .None
+    /// The sign-in that the open request gets from a folder, and that folder.
+    around: Option<(str, str)> = .None
+    /// A name in the body that has no value, for the request on its way.
+    loose: str = ""
+    /// The path of the part of the reply on show.
+    filter: str = ""
+    times: bool = false
+    /// The cookies, while the settings are open.
+    jar: Vec<transfuse.Cookie> = []
     trouble: str = ""
+    /// Whether what is on its way to the clipboard is a request, which can have values that the app makes.
+    remake: bool = false
     /// Text on its way to the clipboard, and the pane that wants what is on it.
     copied: Option<str> = .None
     pasting: Option<Which> = .None
@@ -456,6 +509,7 @@ pub struct App {
 
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     let s = App { folder: folder.clone(), home: folder.clone() }
+    transfuse.forget_gone(folder)
     match try transfuse.load(folder) {
         .Ok(list) => s.saved = move list
         .Err(_) => s.trouble = "Could not read $folder"
@@ -616,6 +670,8 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.look = .None
+    s.filter = ""
+    s.hint = .None
     s.backed = ""
     s.kept_type = ""
     if s.wants is .Some(.Row(_)) || s.wants is .Some(.Body) { s.wants = .None }
@@ -677,7 +733,7 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
 }
 
 /// Opens the folders around a request, so the list shows it.
-priv fn App.unfold(mut s: App, name: str) {
+fn App.unfold(mut s: App, name: str) {
     for dir in transfuse.folders_of(name) { if !s.unfolded.contains(dir) { s.unfolded.push(dir.clone()) } }
 }
 
@@ -696,6 +752,7 @@ pub fn App.on_env(s: App) -> bool { !s.env.is_empty() && s.vars_at == "${s.env}.
 
 /// Keeps the Variables tab on a file that belongs to what is open.
 priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
+    s.around = transfuse.sign_around(s.folder, transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
     let all = s.scopes()
     for (path, _) in all { if path == s.vars_at { return } }
     s.read_vars(all[0].0)
@@ -759,9 +816,27 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
             let kind = transfuse.sign_in_of(s.headers.text).0
             for i in 0..out.len() { if transfuse.kind_at(i) == kind { now = i } }
             // One that this app doesn't know is only in the headers.
+            if s.around is .Some((dir, text)) {
+                if kind is .None && !transfuse.has_note(s.headers.text, transfuse.NO_SIGN_IN) { now = out.len() }
+                out.push("Like the $dir folder: ${sign_name(text)}")
+            }
             if kind is .Other { now = out.len(); out.push("Set in Headers") }
         }
         .Grant => { for g in transfuse.GRANTS { out.push(g.clone()) }; now = transfuse.grant_of(transfuse.sign_in_of(s.headers.text).1) }
+        .FolderAuth => {
+            for k in transfuse.KINDS { out.push(k.clone()) }
+            let kind = if s.about is .Some(x) { transfuse.sign_in_of(x.sign).0 } else { transfuse.Kind.None }
+            for i in 0..out.len() { if transfuse.kind_at(i) == kind { now = i } }
+        }
+        .FolderGrant => { for g in transfuse.GRANTS { out.push(g.clone()) }; if s.about is .Some(x) { now = transfuse.grant_of(transfuse.sign_in_of(x.sign).1) } }
+        .More => {
+            if s.open is .Some(_) { out.push(DUPLICATE.clone()) }
+            if !s.on_socket() && !s.on_rpc() {
+                for t in [AS_CURL, AS_JS, AS_PYTHON] { out.push(t.clone()) }
+                out.push(if transfuse.has_note(s.headers.text, transfuse.INSECURE) { CERTS_ON.clone() } else { CERTS_OFF.clone() })
+                out.push(if transfuse.has_note(s.headers.text, transfuse.STAY) { MOVES_ON.clone() } else { MOVES_OFF.clone() })
+            }
+        }
         .Shape => {
             let shape = s.request().shape()
             for i in 0..transfuse.SHAPES.len() { out.push(transfuse.SHAPES[i].clone()); if transfuse.shape_at(i) == shape { now = i } }
@@ -779,6 +854,29 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
         .Scope => for (path, label) in s.scopes() { if path == s.vars_at { now = out.len() }; out.push(label.clone()) }
     }
     (out, now)
+}
+
+/// What the menu beside the name of a request has.
+const DUPLICATE: str = "Duplicate"
+const AS_CURL: str = "Copy as curl"
+const AS_JS: str = "Copy as JavaScript"
+const AS_PYTHON: str = "Copy as Python"
+const CERTS_OFF: str = "Don't check certificates"
+const CERTS_ON: str = "Check certificates"
+const MOVES_OFF: str = "Don't follow redirects"
+const MOVES_ON: str = "Follow redirects"
+
+/// What a sign-in is called.
+priv fn sign_name(text: str) -> str {
+    let kind = transfuse.sign_in_of(text).0
+    for i in 0..transfuse.KINDS.len() { if transfuse.kind_at(i) == kind { return transfuse.KINDS[i].clone() } }
+    "Another sign-in"
+}
+
+/// What a kind of sign-in starts with. Only the ones with a name and a password have something in common.
+priv fn first_pairs(kind: transfuse.Kind, had: Vec<transfuse.Pair>) -> Vec<transfuse.Pair> {
+    if kind == .OAuth { return [transfuse.Pair { name: "grant", value: transfuse.grant_name(0) }, transfuse.Pair { name: "token_url", value: "" }] }
+    if kind == .Aws { [] } else { had.clone() }
 }
 
 fn App.stop(mut s: App) {
@@ -873,7 +971,7 @@ priv fn App.shelve(mut s: App) {
     s.shelf.push(Shelved {
         name, file: s.saved[i].request.to_file(), env: s.env.clone(), stale: s.previous_reply(), result: r, raw: s.raw.clone()
         reply: s.reply.clone(), reply_head: s.reply_head.clone(), sent: s.sent.clone()
-        look: s.look, held: s.held.clone(), checks: s.carry.checks.clone(), miss: s.carry.miss.clone()
+        look: s.look, filter: s.filter.clone(), held: s.held.clone(), checks: s.carry.checks.clone(), miss: s.carry.miss.clone()
     })
     let size: u64 = 0
     for x in s.shelf { size += x.size() }
@@ -896,6 +994,7 @@ priv fn App.unshelve(mut s: App) {
         s.reply_head = x.reply_head.clone()
         s.sent = x.sent.clone()
         s.look = x.look
+        s.filter = x.filter.clone()
         s.carry.checks = x.checks.clone()
         s.carry.miss = x.miss.clone()
         // A run needs its own.
@@ -911,9 +1010,11 @@ priv fn without(shelf: Vec<Shelved>, name: str) -> Vec<Shelved> {
 }
 
 /// Opens or closes the settings.
-fn App.flip_settings(mut s: App) {
+fn App.flip_settings(mut s: App) needs { std.sys.Fs } {
     s.sharing = .None
     s.settings = !s.settings
+    s.about = .None
+    s.jar = if s.settings { transfuse.cookie_list(s.folder) } else { [] }
     s.sought = ""
     s.backed = ""
     s.back = .None
@@ -924,13 +1025,15 @@ fn App.flip_settings(mut s: App) {
 
 pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     let listed = s.menu
+    // Suggestions stay while something is typed or the mouse is on them.
+    let hinted: Option<Hint> = if msg is .Autosave || msg is .Near(_) { .None } else { std.mem.replace(mut s.hint, .None) }
     // Doing anything else closes the menu.
     if !(msg is .Autosave || msg is .Start || msg is .Near(_)) { s.menu = .None }
     // The same goes for waiting for new keys.
     let catching = s.catching
     if !(msg is .Autosave || msg is .Near(_)) { s.catching = .None; s.refused = "" }
     // These show something behind the settings.
-    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false; s.sharing = .None }
+    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false; s.sharing = .None; s.about = .None }
     match move msg {
         .Start => cmds.focus(url_id())
         .Updates(on) => {
@@ -1049,6 +1152,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .KeepCookies(on) => {
             if !transfuse.clear_cookies(s.folder, on) { s.trouble = "Could not save to ${s.folder}"; return }
             s.cookies = if on { .Some(0) } else { .None }
+            s.jar = []
             if s.sending { s.wipe = .Some(on) }
         }
         .Proxy(t) => {
@@ -1103,17 +1207,67 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if !s.sure { s.sure = true; return }
             s.stop()
             if s.open is .Some(i) {
-                if (try std.sys.Fs.remove(transfuse.path_of(s.folder, s.saved[i].name))) is .Err(_) {
-                    s.trouble = "Could not delete ${s.saved[i].name}"
+                // What was typed a moment ago comes back too.
+                let _ = s.store()
+                let i = s.open ?? i
+                let name = s.saved[i].name.clone()
+                if (try transfuse.throw_out(s.folder, "$name.http")) is .Err(_) {
+                    s.trouble = "Could not delete $name"
                     return
                 }
-                transfuse.drop_empty(s.folder, transfuse.split_name(s.saved[i].name).0)
+                transfuse.drop_empty(s.folder, transfuse.split_name(name).0)
+                s.shelf = without(s.shelf, name)
+                s.gone = .Some((name, false))
                 let _ = try s.saved.remove(i)
             }
             s.show(transfuse.Request {})
             s.open = .None
             s.name = ""
             s.show_vars()
+        }
+        .Undo => s.undo()
+        .Forget => { s.gone = .None; transfuse.forget_gone(s.folder) }
+        .Duplicate => s.duplicate(mut cmds)
+        .ToUrl => cmds.focus(url_id())
+        .ToFind => { s.on_past = false; cmds.focus(root_id().child("side").child("find")) }
+        .OpenFirst => { for l in lines(s) { if l.at is .Some(i) { s.update(.Open(i), mut cmds); return } } }
+        .Step(on) => {
+            let n = s.saved.len()
+            if n == 0 { return }
+            let to = if s.open is .Some(i) { if on { i + 1 } else { i + n - 1 } } else if on { 0 } else { n - 1 }
+            s.update(.Open(to % n), mut cmds)
+            s.unfold(s.name.clone())
+        }
+        .About(dir) => {
+            s.about = if dir is .Some(d) { .Some(About { dir: d.clone(), typed: d.clone(), sign: transfuse.folder_sign(s.folder, d) }) } else { .None }
+            if dir is .Some(_) { s.settings = false; s.sharing = .None }
+        }
+        .AboutName(t) => if s.about is .Some(x) { s.about = .Some(About { typed: move t, sure: false, trouble: "", ..x.clone() }) }
+        .AboutKeep => s.rename_folder()
+        .AboutDelete => if s.about is .Some(x) { if x.sure { s.delete_folder(x.dir.clone()) } else { s.about = .Some(About { sure: true, ..x.clone() }) } }
+        .AboutSign { name, value } => if s.about is .Some(x) { let (kind, pairs) = transfuse.sign_in_of(x.sign); s.sign_folder(kind, transfuse.with_value(pairs, name, value)) }
+        .Tidy => {
+            let .Some(text) = transfuse.tidy(s.body.text, s.choices.indent) else { s.trouble = "The body isn't valid JSON"; return }
+            s.trouble = ""
+            if text == s.body.text { return }
+            s.body.put(0, s.body.text.len(), text)
+            s.body.act(.Press { row: 0.0, col: 0.0, clicks: 1, extend: false }, transfuse.Pane {})
+            s.body.act(.Release, transfuse.Pane {})
+            s.show_graph()
+            s.edited(mut cmds)
+        }
+        .Trust => { s.note(transfuse.INSECURE, true, mut cmds); s.update(.Send, mut cmds) }
+        .Filter(t) => { s.filter = move t; s.show_again() }
+        .Times => s.times = !s.times
+        .HintMark(i) => if hinted is .Some(h) { s.hint = .Some(Hint { mark: i, ..h }) }
+        .HintShut => {}
+        .HintTake(i) => if hinted is .Some(h) { s.take_hint(h, i, mut cmds) }
+        .DropCookie(i) => {
+            // Curl writes all of them again when a request ends.
+            if s.sending || i >= s.jar.len() { return }
+            if !transfuse.drop_cookie(s.folder, s.jar[i]) { s.trouble = "Could not save to ${s.folder}" }
+            s.jar = transfuse.cookie_list(s.folder)
+            s.cookies = transfuse.cookies_in(s.folder)
         }
         .Name(t) => {
             if transfuse.split_name(t).0 != transfuse.split_name(s.name).0 { s.revision += 1 }
@@ -1137,10 +1291,34 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             .Auth => {
                 let (old, pairs) = transfuse.sign_in_of(s.headers.text)
                 let kind = transfuse.kind_at(i)
+                if s.around is .Some(_) && (i == 0 || i == transfuse.KINDS.len()) {
+                    s.headers = transfuse.Code.of(transfuse.with_note(s.headers.text, transfuse.NO_SIGN_IN, i == 0), "headers", true)
+                    s.sign(.None, [], mut cmds)
+                    return
+                }
                 if i >= transfuse.KINDS.len() || kind == old { return }
-                // Only the ones with a name and a password have something in common.
-                if kind == .OAuth { pairs = [transfuse.Pair { name: "grant", value: transfuse.grant_name(0) }, transfuse.Pair { name: "token_url", value: "" }] } else if kind == .Aws { pairs = [] }
-                s.sign(kind, pairs, mut cmds)
+                if kind != .None { s.headers = transfuse.Code.of(transfuse.with_note(s.headers.text, transfuse.NO_SIGN_IN, false), "headers", true) }
+                s.sign(kind, first_pairs(kind, pairs), mut cmds)
+            }
+            .FolderAuth => if s.about is .Some(x) {
+                let pairs = transfuse.sign_in_of(x.sign).1
+                let kind = transfuse.kind_at(i)
+                s.sign_folder(kind, first_pairs(kind, pairs))
+            }
+            .FolderGrant => if s.about is .Some(x) { let pairs = transfuse.sign_in_of(x.sign).1; s.sign_folder(.OAuth, transfuse.with_value(pairs, "grant", transfuse.grant_name(i))) }
+            .More => {
+                let names = s.options(.More).0
+                if i >= names.len() { return }
+                match names[i] {
+                    "Duplicate" => s.duplicate(mut cmds)
+                    "Copy as curl" => s.update(.CopyCurl, mut cmds)
+                    "Copy as JavaScript" => { s.copied = .Some(s.whole().to_js()); s.remake = true }
+                    "Copy as Python" => { s.copied = .Some(s.whole().to_python()); s.remake = true }
+                    "Don't check certificates" => s.note(transfuse.INSECURE, true, mut cmds)
+                    "Check certificates" => s.note(transfuse.INSECURE, false, mut cmds)
+                    "Don't follow redirects" => s.note(transfuse.STAY, true, mut cmds)
+                    _ => s.note(transfuse.STAY, false, mut cmds)
+                }
             }
             .Shape => {
                 let r = s.request()
@@ -1250,15 +1428,36 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Tick(i) => if s.sharing is .Some(x) { let x = x.clone(); x.with[i] = !x.with[i]; x.said = ""; s.sharing = .Some(x) }
         .TakeOffer => s.take_offer()
         .CopyCurl => {
-            let full = s.filled(s.name, s.request()).0
-            // A token that has run out still shows what the command looks like.
-            s.copied = .Some(transfuse.signed(s.folder, full, 0).0.to_curl())
+            s.copied = .Some(s.whole().to_curl())
+            s.remake = true
         }
         // Typing makes it longer by one character, and pasting by more.
         .Url(t) if t.len() > s.url.len() + 6 && transfuse.from_curl(t) is .Some(_) => s.curled = .Some(move t)
-        .Url(t) => { s.url = move t; s.edited(mut cmds) }
+        .Url(t) => {
+            // The field doesn't say where the caret is, but what is typed ends there.
+            let same: u64 = 0
+            while same < t.len() && same < s.url.len() && t.byte(t.len() - 1 - same) == s.url.byte(s.url.len() - 1 - same) { same += 1 }
+            let end = std.text.floor_char_boundary(t, t.len() - same)
+            s.url = move t
+            s.edited(mut cmds)
+            s.suggest(.None, end)
+        }
         .Tab(w) => if w is .Reply || w is .ReplyHead || w is .Sent || w is .Example { s.answer = w } else { s.ask = w }
-        .Act { which, act, pane } => s.act(which, act, pane, mut cmds)
+        .Act { which, act, pane } => {
+            if hinted is .Some(h) && h.side == .Some(which) {
+                match act {
+                    .Key { key: .Up, .. } => { s.hint = .Some(Hint { mark: std.num.max(h.mark, 1) - 1, ..h }); return }
+                    .Key { key: .Down, .. } => { s.hint = .Some(Hint { mark: std.num.min(h.mark + 1, h.list.len() - 1), ..h }); return }
+                    .Key { key: .Enter, .. } | .Key { key: .Tab, .. } => { s.take_hint(h, h.mark, mut cmds); return }
+                    // A click on one of them takes the keyboard away first.
+                    .Release | .Focus { on: false } => { s.hint = .Some(h.clone()); s.act(which, act, pane, mut cmds); return }
+                    _ => {}
+                }
+            }
+            let typed = act is .Insert { .. } || act is .Key { key: .Backspace, .. }
+            s.act(which, act, pane, mut cmds)
+            if typed && (which is .Headers || which is .Body || which is .Graph || which is .GraphVars) { s.suggest(.Some(which), s.code(which).caret) }
+        }
         .Send => {
             let r = s.request()
             if s.talk.line is .Open {
@@ -1271,6 +1470,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if r.address().is_empty() || !(s.talk.line is .Off) { return }
             s.stop()
             s.run = Run {}
+            s.loose = ""
             if s.answer is .Example { s.answer = .Reply }
             if s.open is .None { s.dirty = true }
             let _ = s.store()
@@ -1288,19 +1488,20 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             }
             s.stop()
             if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
+            s.loose = transfuse.loose_in(s.folder, if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }, s.env, s.values_now(), s.request()) ?? ""
             s.sending = true
             s.held = .Some(full.clone())
             s.outbox = .Some(move full)
         }
         // Escape is easy to press, so it leaves an open WebSocket alone.
-        .Cancel => if s.settings { s.settings = false } else if s.sharing is .Some(_) { s.sharing = .None } else if listed is .None && !(s.talk.line is .Open) {
+        .Cancel => if s.about is .Some(_) { s.about = .None } else if s.settings { s.settings = false } else if s.sharing is .Some(_) { s.sharing = .None } else if listed is .None && !(s.talk.line is .Open) {
             // What came of a stream stays.
             if s.sending && s.live is .Some(_) { s.cut = true } else { s.stop() }
         }
         // A gRPC call has two ends: this side says that nothing more comes, and then the server does.
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing } else if s.talk.line is .Closing && s.talk.rpc { s.stop(); s.hung = true }
         .LookIn => {
-            if s.settings || s.sharing is .Some(_) { return }
+            if s.settings || s.sharing is .Some(_) || s.about is .Some(_) { return }
             let (ask, answer) = (s.text_of(.Body), s.text_of(.Reply))
             // The one that is typed in. Otherwise the reply, if there is one.
             let reading = answer is .Some(w) && s.code(w).focused
@@ -1322,7 +1523,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if s.finder.value != before { s.jump(false, true) }
         }
         .Jump { back } => s.jump(back, false)
-        .Leave => if listed is .None && !s.settings && s.sharing is .None && s.seeking is .Some(side) && s.text_of(side) is .Some(_) { s.seeking = .None } else { s.menu = listed; s.update(.Cancel, mut cmds) }
+        .Leave => if hinted is .Some(_) { return } else if listed is .None && !s.settings && s.sharing is .None && s.about is .None && s.seeking is .Some(side) && s.text_of(side) is .Some(_) { s.seeking = .None } else { s.menu = listed; s.update(.Cancel, mut cmds) }
         .CopyReply => s.copied = .Some(s.code(s.shown()).text.clone())
         .ExampleStatus(t) => { s.example_status = move t; s.noted(mut cmds) }
         .KeepExample => {
@@ -1402,7 +1603,174 @@ priv fn App.open_saved(mut s: App, k: u64) needs { std.sys.Fs } {
 
 /// The request with its values filled in, and the first name that has none.
 priv fn App.filled(s: App, name: str, r: transfuse.Request) -> (transfuse.Request, Option<str>) needs { std.sys.Fs } {
-    transfuse.filled_with(s.folder, name, s.env, if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() }, r)
+    transfuse.filled_with(s.folder, name, s.env, s.values_now(), r)
+}
+
+/// The values from replies.
+priv fn App.values_now(s: App) -> Map<str, str> { if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() } }
+
+/// The open request with its values and its sign-in, to copy. A token that has run out still shows what it looks like.
+priv fn App.whole(s: App) -> transfuse.Request needs { std.sys.Fs } { transfuse.signed(s.folder, s.filled(s.name, s.request()).0, 0).0 }
+
+priv fn App.note(mut s: App, note: str, on: bool, mut cmds: ui.Cmds<Msg>) {
+    s.headers = transfuse.Code.of(transfuse.with_note(s.headers.text, note, on), "headers", true)
+    s.edited(mut cmds)
+}
+
+/// Reads the list again after something in the folder has moved, and opens `name`, or nothing if it isn't there.
+fn App.read_again(mut s: App, name: str) needs { std.sys.Fs } {
+    match try transfuse.load(s.folder) { .Ok(list) => s.saved = move list, .Err(_) => { s.trouble = "Could not read ${s.folder}"; return } }
+    s.open = .None
+    s.shelf = []
+    for k in 0..s.saved.len() { if s.saved[k].name == name { s.unfold(name.clone()); s.open_saved(k); return } }
+    s.show(transfuse.Request { headers: s.new_headers.clone() })
+    s.name = ""
+    s.show_vars()
+}
+
+priv fn App.duplicate(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    if !s.leave() { return }
+    let .Some(i) = s.open else { return }
+    let name = transfuse.free_name(s.saved, "${s.saved[i].name} copy", .None)
+    let r = s.saved[i].request.clone()
+    if (try transfuse.save(s.folder, name, r)) is .Err(_) { s.trouble = "Could not save to ${s.folder}"; return }
+    s.saved.push(transfuse.Saved { name: name.clone(), request: move r })
+    transfuse.order(mut s.saved)
+    for k in 0..s.saved.len() { if s.saved[k].name == name { s.unfold(name.clone()); s.open_saved(k); break } }
+    // The name is what someone changes next.
+    cmds.focus(root_id().child("main").child("top").child("title").child("name"))
+}
+
+/// The name of the open request, if it has a file.
+priv fn App.open_name(s: App) -> str { if s.open is .Some(i) { s.saved[i].name.clone() } else { "" } }
+
+/// Whether something goes on that needs the files where they are.
+priv fn App.busy(s: App) -> bool { s.sending || s.run.on || !s.mock.dir.is_empty() || !(s.talk.line is .Off) }
+
+priv fn App.rename_folder(mut s: App) needs { std.sys.Fs } {
+    let .Some(x) = s.about else { return }
+    let x = x.clone()
+    let to = transfuse.clean_folder(x.typed)
+    if to == x.dir { s.about = .None; return }
+    let same = transfuse.same_name(to, x.dir)
+    let why = if to.is_empty() { "A folder needs a name." }
+        else if s.busy() { "Stop the request, run or mock server first." }
+        else if to.starts_with("${x.dir}/") { "A folder can't go into itself." }
+        else if !same && (std.sys.Fs.exists(std.path.join(s.folder, to)) catch { _ => true }) { "There is already a folder named $to." }
+        else if !s.store() { "The open request couldn't be saved, so nothing was changed." } else { "" }
+    if why.is_empty() {
+        let _ = try std.sys.Fs.make_dir_all(std.path.join(s.folder, transfuse.split_name(to).0))
+        if (try std.sys.Fs.rename(std.path.join(s.folder, x.dir), std.path.join(s.folder, to))) is .Err(_) { why = "The folder couldn't be renamed." }
+    }
+    if !why.is_empty() { s.about = .Some(About { trouble: why, ..x }); return }
+    transfuse.drop_empty(s.folder, transfuse.split_name(x.dir).0)
+    let open = s.open_name()
+    if open.starts_with("${x.dir}/") { open = "$to${open[x.dir.len()..open.len()]}" }
+    for i in 0..s.unfolded.len() {
+        let d = s.unfolded[i].clone()
+        if d == x.dir || d.starts_with("${x.dir}/") { s.unfolded[i] = "$to${d[x.dir.len()..d.len()]}" }
+    }
+    s.about = .None
+    s.run = Run {}
+    s.read_again(open)
+}
+
+priv fn App.delete_folder(mut s: App, dir: str) needs { std.sys.Fs } {
+    let why = if s.busy() { "Stop the request, run or mock server first." } else if !s.store() { "The open request couldn't be saved, so nothing was changed." } else { "" }
+    let open = s.open_name()
+    if why.is_empty() && (try transfuse.throw_out(s.folder, dir)) is .Err(_) { why = "The folder couldn't be deleted." }
+    if !why.is_empty() { if s.about is .Some(x) { s.about = .Some(About { trouble: why, sure: false, ..x.clone() }) }; return }
+    transfuse.drop_empty(s.folder, transfuse.split_name(dir).0)
+    s.gone = .Some((dir.clone(), true))
+    s.about = .None
+    s.run = Run {}
+    s.read_again(open)
+}
+
+/// Brings back what was deleted last.
+priv fn App.undo(mut s: App) needs { std.sys.Fs } {
+    let .Some((name, is_dir)) = s.gone else { return }
+    if !s.leave() { return }
+    let to = if is_dir { name.clone() } else { transfuse.free_name(s.saved, name, .None) }
+    if is_dir && (std.sys.Fs.exists(std.path.join(s.folder, to)) catch { _ => true }) { s.trouble = "There is a new folder named $to"; return }
+    let end = if is_dir { "" } else { ".http" }
+    if (try transfuse.bring_back(s.folder, "$name$end", "$to$end")) is .Err(_) { s.trouble = "Could not bring $name back"; return }
+    s.gone = .None
+    let open = if is_dir { s.open_name() } else { to.clone() }
+    s.read_again(open)
+    if is_dir { s.unfold("$to/x") }
+}
+
+priv fn App.sign_folder(mut s: App, kind: transfuse.Kind, pairs: Vec<transfuse.Pair>) needs { std.sys.Fs } {
+    let .Some(x) = s.about else { return }
+    let text = transfuse.with_sign_in("", kind, pairs)
+    let done = transfuse.keep_folder_sign(s.folder, x.dir, text)
+    s.about = .Some(About { sign: text, trouble: if done { "" } else { "Could not save to ${s.folder}" }, ..x.clone() })
+    s.revision += 1
+    s.show_vars()
+}
+
+/// How many names are suggested at once.
+priv const HINTS_MAX: u64 = 8
+
+/// Looks for the names that fit what was typed before the caret at `end`.
+priv fn App.suggest(mut s: App, side: Option<Which>, end: u64) needs { std.sys.Fs } {
+    let text = if side is .Some(w) { s.code(w).text.clone() } else { s.url.clone() }
+    if end > text.len() { return }
+    let from_ = end
+    while from_ > 1 && !(text.byte(from_ - 1) == 123 && text.byte(from_ - 2) == 123) {
+        let b = text.byte(from_ - 1)
+        if b == 123 || b == 125 || b == 34 || b == 10 || b == 32 || end - from_ > 60 { return }
+        from_ -= 1
+    }
+    if from_ < 2 { return }
+    let part = transfuse.low(text[from_..end])
+    let vars = transfuse.values_with(s.folder, transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"), s.env, s.values_now())
+    let names: Vec<str> = vars.keys()
+    names.sort()
+    for m in transfuse.MADE { names.push(m.clone()) }
+    let list: Vec<(str, str)> = []
+    // The ones that start with it come first.
+    for first in [true, false] {
+        for name in names {
+            let low = transfuse.low(name)
+            if list.len() == HINTS_MAX || !low.contains(part) || low.starts_with(part) != first { continue }
+            // Whoever has typed all of it needs no help.
+            if name == text[from_..end] && names.len() > 0 { return }
+            let value = if vars.lookup(name) is .Some(v) { v } else { "made when it is sent" }
+            list.push((name.clone(), if vars.contains(name) && transfuse.is_secret(name) { "" } else { shown_value(value) }))
+        }
+    }
+    if !list.is_empty() { s.hint = .Some(Hint { side, at: from_, end, list }) }
+}
+
+/// A value in one short line, without the mark of one that came from a reply.
+priv fn shown_value(value: str) -> str {
+    let out = value.replace("\u{1}", "").replace("\u{2}", "").replace("\n", " ")
+    if out.len() > 60 { "${out[0..std.text.floor_char_boundary(out, 60)]}…" } else { out }
+}
+
+priv fn App.take_hint(mut s: App, h: Hint, i: u64, mut cmds: ui.Cmds<Msg>) {
+    if i >= h.list.len() { return }
+    let name = h.list[i].0.clone()
+    let text = if h.side is .Some(w) { s.code(w).text.clone() } else { s.url.clone() }
+    if h.end > text.len() { return }
+    let shut = text[h.end..text.len()].starts_with("}}")
+    let new = if shut { name } else { "$name}}" }
+    let .Some(which) = h.side else {
+        s.url = "${text[0..h.at]}$new${text[h.end..text.len()]}"
+        s.edited(mut cmds)
+        cmds.focus(url_id())
+        return
+    }
+    match which {
+        .Headers => s.headers.put(h.at, h.end, new)
+        .Graph => s.query.put(h.at, h.end, new)
+        .GraphVars => s.query_vars.put(h.at, h.end, new)
+        _ => s.body.put(h.at, h.end, new)
+    }
+    s.changed(which, mut cmds)
+    cmds.focus(pane_id(which))
 }
 
 /// Which other request saves this value from its reply. One in the same folder is the likely one.
@@ -1460,7 +1828,7 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     s.imported = false
     s.raw = .None
     s.replies += 1
-    s.result = .Some(Result { rpc: r.rpc.clone(), revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.size(), error: r.error.clone() })
+    s.result = .Some(Result { rpc: r.rpc.clone(), revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.size(), error: r.error.clone(), times: r.times.clone(), loose: std.mem.replace(mut s.loose, "") })
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
     s.show_sent(r.sent)
     // Its events are on show already.
@@ -1496,7 +1864,11 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
-    if !changed { return }
+    if changed { s.changed(which, mut cmds) }
+}
+
+/// Takes over what was typed in a pane.
+priv fn App.changed(mut s: App, which: Which, mut cmds: ui.Cmds<Msg>) {
     if which is .Graph || which is .GraphVars { s.keep_graph(s.graph().op) }
     if which is .Headers || which is .Body { s.show_graph() }
     if which is .Example { if s.example.text.is_empty() { s.example_kind = "" }; s.noted(mut cmds); return }
@@ -1571,7 +1943,7 @@ fn converse(mut s: App, mut socket: Option<transfuse.Socket>) -> bool needs { st
     if s.talk.line is .Off { w.close(); transfuse.Socket.drop(move w); return false }
     if s.talk.line is .Closing && w.until_ms == 0 { w.close() }
     let said = std.mem.replace(mut s.talk.say, [])
-    for text in said { w.say(text); s.talk.sent += 1; s.log("> $text") }
+    for text in said { let text = transfuse.with_made(text); w.say(text); s.talk.sent += 1; s.log("> $text") }
     let news: Vec<transfuse.News> = []
     let over = w.pump(mut news)
     let new = !said.is_empty() || !news.is_empty()
@@ -1673,7 +2045,7 @@ pub fn App.rang(mut s: App, move news: transfuse.RpcNews, first: str) needs { st
 }
 
 /// Keeps the gRPC call going. Says whether there is something new to show. `exe` is where this app is.
-fn phone(mut s: App, mut rpc: Option<transfuse.Rpc>, exe: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+fn phone(mut s: App, mut rpc: Option<transfuse.Rpc>, exe: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock } {
     let first = if s.held is .Some(r) { r.body.clone() } else { "" }
     if std.mem.replace(mut s.ring, .None) is .Some(r) {
         if std.mem.replace(mut rpc, .None) is .Some(old) { transfuse.Rpc.drop(move old) }
@@ -1704,7 +2076,7 @@ fn phone(mut s: App, mut rpc: Option<transfuse.Rpc>, exe: str) -> bool needs { s
         return std.mem.replace(mut s.hung, false)
     }
     let said = std.mem.replace(mut s.talk.say, [])
-    for text in said { if w.say(text) is .Some(why) { s.log("  Not sent. $why") } else { s.talk.sent += 1; s.log("> $text") } }
+    for text in said { let text = transfuse.with_made(text); if w.say(text) is .Some(why) { s.log("  Not sent. $why") } else { s.talk.sent += 1; s.log("> $text") } }
     if s.talk.line is .Closing { w.finish() }
     let news: Vec<transfuse.RpcNews> = []
     let over = w.pump(mut news)
@@ -1755,6 +2127,14 @@ priv fn App.put_reply(mut s: App, r: transfuse.Reply) {
         let room = w - s.layout.side_in(w) - s.ask_w(w) - transfuse.GUTTER - transfuse.PAD
         s.reply = transfuse.Code.of(transfuse.hex_rows(if r.raw.is_empty() { r.body } else { r.raw }, if s.letter_w > 0.0 && room > s.letter_w * 76.0 { 16 } else { 8 }), "hex", false)
         return
+    }
+    if !s.filter.trim().is_empty() && r.rpc.is_empty() {
+        let read: Option<std.json.Value> = try std.json.decode_value_bytes(r.body, 200)
+        if read is .Some(v) {
+            let got = transfuse.part_of(v, s.filter)
+            s.reply = if got is .Some(text) { transfuse.Code.of(if look is .Raw { text } else { transfuse.tidy(text, s.choices.indent) ?? text }, "json", false) } else { transfuse.Code.of("The reply has nothing at ${s.filter.trim()}", "", false) }
+            return
+        }
     }
     s.reply = if r.readable_as(!(look is .Raw), s.choices.indent) is .Some((text, lang)) { transfuse.Code.of(text, lang, false) }
         else { transfuse.Code.of("This reply isn't text. Click Hex to see its bytes, or Save to keep it as a file.", "", false) }
@@ -2182,6 +2562,8 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     }
     if move now is .Some(old) { transfuse.Wire.drop(move old) }
     let .Some(r) = next else { return false }
+    let r = r.made()
+    s.held = .Some(r.clone())
     let (r, want) = transfuse.signed(s.folder, r, transfuse.now_s())
     if want is .Some(want) {
         if std.mem.replace(mut sign, .Some(transfuse.SignIn.open(want, true))) is .Some(old) { transfuse.SignIn.drop(move old) }
@@ -2401,6 +2783,8 @@ pub fn main() -> u8 {
                     s.update(move msg, mut cmds)
                     let _ = s.fit()
                     if s.copied is .Some(text) {
+                        let text = if s.remake { transfuse.with_made(text) } else { text.clone() }
+                        s.remake = false
                         let _ = ui.engine.host_clipboard_write(host, text)
                         s.copied = .None
                     }

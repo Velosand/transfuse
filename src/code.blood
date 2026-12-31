@@ -520,6 +520,9 @@ fn Code.splice(mut c: Code, a: u64, b: u64, text: str, kind: Typing) {
     c.index()
 }
 
+/// Replaces a part of the text, for something that isn't typed.
+pub fn Code.put(mut c: Code, a: u64, b: u64, text: str) { c.splice(a, b, text, .None) }
+
 /// Puts typed or pasted text in place of the selection.
 pub fn Code.insert(mut c: Code, text: str, kind: Typing) {
     let clean = text.replace("\r\n", "\n").replace("\r", "\n")

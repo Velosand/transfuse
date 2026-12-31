@@ -33,6 +33,7 @@ pub fn Request.to_curl(r: Request) -> str {
         }
         if r.upload is .Some(path) { out.push("--data-binary ${in_quotes("@$path")}") } else if !r.body.is_empty() { out.push("--data-raw ${in_quotes(r.body)}") }
     }
+    if has_note(r.headers, INSECURE) { out.push("-k") }
     std.text.join(out, " \\\n  ")
 }
 
@@ -252,7 +253,7 @@ pub fn from_curl(text: str) -> Option<(Request, Vec<str>)> {
                 "get" => query = true
                 "head" => if r.method.is_empty() { r.method = "HEAD" }
                 "upload-file" => { file = true; if r.method.is_empty() { r.method = "PUT" }; notes.push("the file $v. Choose it again under Body") }
-                "insecure" => notes.push("--insecure. Certificates are always checked")
+                "insecure" => notes.push("--insecure. To take any certificate, click More and then Don't check certificates")
                 "proxy" | "cert" | "key" | "cacert" | "unix-socket" | "resolve" | "connect-to" | "config" | "negotiate" => notes.push("--$name")
                 _ => {}
             }

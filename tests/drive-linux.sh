@@ -115,7 +115,7 @@ printf "curl 'localhost:8765/pasted' \\\\\n  -H 'X-A: it'\\\\''s' \\\\\n  -d '{\
 key ctrl+v; sleep .3; key ctrl+Return; sent 'POST /pasted'
 shot curl
 expect "it's" '{\"a\":\n 1}' || fail 'pasting a curl command'
-click 823 26; wait_for eval 'timeout 5 xclip -o -selection clipboard | grep -q "^curl"' || fail 'copying a curl command'
+click 823 26; click 823 92; wait_for eval 'timeout 5 xclip -o -selection clipboard | grep -q "^curl"' || fail 'copying a curl command'
 got=$(bash -c "$(timeout 5 xclip -o -selection clipboard) -s")
 echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'copying a curl command'
 

@@ -72,6 +72,30 @@ pub fn drop_empty(folder: str, dir: str) needs { std.sys.Fs } {
     }
 }
 
+/// Where what was deleted last waits until something else is deleted or the app starts again.
+priv const GONE: str = ".deleted"
+
+/// Takes a file or a folder out of the list. Only the last one is kept.
+pub fn throw_out(folder: str, path: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    forget_gone(folder)
+    let to = std.path.join(folder, "$GONE/$path")
+    std.sys.Fs.make_dir_all(split_name(to).0)?
+    std.sys.Fs.rename(std.path.join(folder, path), to)?
+}
+
+/// Puts it back, at `to`. The place has to be free.
+pub fn bring_back(folder: str, path: str, to: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let place = std.path.join(folder, to)
+    std.sys.Fs.make_dir_all(split_name(place).0)?
+    std.sys.Fs.rename(std.path.join(folder, "$GONE/$path"), place)?
+    forget_gone(folder)
+}
+
+pub fn forget_gone(folder: str) needs { std.sys.Fs } {
+    let path = std.path.join(folder, GONE)
+    if std.sys.Fs.exists(path) catch { _ => false } { let _ = try std.sys.Fs.remove_tree(path) }
+}
+
 priv fn last_slash(text: str) -> Option<u64> {
     let i = text.len()
     while i > 0 {

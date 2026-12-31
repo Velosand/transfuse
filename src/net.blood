@@ -15,6 +15,8 @@ pub struct Reply {
     rpc: str = ""
     /// The headers of the requests, if curl was told to report them.
     sent: str = ""
+    /// When the name was known, the connection was made and encrypted, and the first byte came. Then how long redirects took.
+    times: Vec<i64> = []
 }
 
 const AGENT: str = "Transfuse/0.24"
@@ -104,10 +106,11 @@ pub fn Request.curl_config(r: Request) -> str {
     out.push("proto = \"=http,https\"\nproto-redir = \"=http,https\"\n")
     // Windows has no name for the second stream, so the headers go in front of the body there.
     out.push(if WINDOWS { "dump-header = \"-\"\n" } else { "dump-header = \"/dev/stderr\"\n" })
-    out.push("write-out = \"%{stderr}\\n%{http_code} %{time_total} %{size_header}\"\n")
+    out.push("write-out = \"%{stderr}\\n%{http_code} %{time_total} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_redirect} %{size_header}\"\n")
     setting(mut out, "user-agent", AGENT)
     setting(mut out, "url", r.address())
     out.push(sign_config(r))
+    if has_note(r.headers, INSECURE) { out.push("insecure\n") }
     for line in r.header_lines().lines() { setting(mut out, "header", line) }
     // `data-raw`, because `data` would read a file for a body that starts with `@`.
     // Curl writes the headers of a HEAD reply as its body too.
@@ -121,7 +124,7 @@ pub fn Request.curl_config(r: Request) -> str {
     let plain = r.method == "HEAD" || r.method == "POST" || (r.method == "GET" && r.body.is_empty() && r.parts.is_empty() && r.upload is .None)
     if !plain { setting(mut out, "request", r.method) }
     // Curl would repeat another method after a 303, where it should become a GET. Show that reply instead.
-    if r.method == "GET" || r.method == "HEAD" || r.method == "POST" { out.push("location\n") }
+    if !has_note(r.headers, STAY) && (r.method == "GET" || r.method == "HEAD" || r.method == "POST") { out.push("location\n") }
     out
 }
 
@@ -164,10 +167,11 @@ pub fn Reply.of(ok: bool, notes: str, move body: Vec<u8>) -> Reply {
     let lines = notes.split("\n")
     let last = lines[lines.len() - 1].split(" ")
     let r = Reply { sent }
-    if last.len() == 3 {
+    if last.len() == 3 || last.len() == 8 {
         let status: Option<i64> = try std.num.parse_i64(last[0])
         r.status = status ?? 0
-        r.micros = ((try std.num.parse_f64(last[1])).unwrap_or(0.0) * 1_000_000.0).to_i64()
+        r.micros = micros_in(last[1])
+        if last.len() == 8 { for word in last.slice(2, 7) { r.times.push(micros_in(word)) } }
     }
     if !ok || r.status == 0 {
         r.status = 0
@@ -187,6 +191,24 @@ pub fn Reply.of(ok: bool, notes: str, move body: Vec<u8>) -> Reply {
     }
     r.body = move body
     r
+}
+
+priv fn micros_in(seconds: str) -> i64 { ((try std.num.parse_f64(seconds)).unwrap_or(0.0) * 1_000_000.0).to_i64() }
+
+/// Where the time went, such as `DNS 12 ms`. The times of curl all count from the start.
+pub fn time_parts(times: Vec<i64>, total: i64) -> str {
+    if times.len() != 5 { return "" }
+    let out: Vec<str> = []
+    // After a redirect, the others are about the last request.
+    let at = times[4]
+    if at > 0 { out.push("Redirects ${time_text(at)}") }
+    for (name, end) in [("DNS", times[0]), ("Connection", times[1]), ("Encryption", times[2]), ("Waiting", times[3]), ("Download", total)] {
+        // There is no encryption without https, and no waiting if nothing came.
+        if end <= 0 || end < at { continue }
+        out.push("$name ${time_text(end - at)}")
+        at = end
+    }
+    std.text.join(out, "   ")
 }
 
 /// The value of the reply's header `name`, which is in lower case.
@@ -249,6 +271,38 @@ priv fn laid_out(text: str, indent: u64) -> Option<str> {
     }
     .Some(tabbed)
 }
+
+/// The JSON of a request laid out, which can have `{{names}}` where a value belongs. Nothing if it isn't JSON.
+pub fn tidy(text: str, indent: u64) -> Option<str> {
+    let names: Vec<str> = []
+    let out = ""
+    let from_: u64 = 0
+    let i: u64 = 0
+    let quoted = false
+    while i < text.len() {
+        match text.byte(i) {
+            34 => quoted = !quoted
+            92 => if quoted { i += 1 }
+            123 => if !quoted && i + 1 < text.len() && text.byte(i + 1) == 123 {
+                let end = text.find_from("}}", i) ?? text.len()
+                if end == text.len() { return .None }
+                out.push(text[from_..i])
+                out.push("\"$STAND_IN${names.len()}.\"")
+                names.push(text[i..end + 2].clone())
+                from_ = end + 2
+                i = end + 1
+            }
+            _ => {}
+        }
+        i += 1
+    }
+    out.push(text[from_..text.len()])
+    let out = laid_out(out, indent)?
+    for i in 0..names.len() { out = out.replace("\"$STAND_IN$i.\"", names[i]) }
+    .Some(out)
+}
+
+priv const STAND_IN: str = "@transfuse-name-"
 
 /// The body as text to read, with JSON laid out, and the language to colour it as.
 /// `.None` if it isn't text.

@@ -30,7 +30,9 @@ pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with:
     let hosts: Vec<str> = []
     let names: Vec<str> = []
     let tokens: Vec<str> = []
-    for s in list {
+    for item in list {
+        // The sign-in of a folder has no place of its own in such a file.
+        let s = Saved { name: item.name.clone(), request: signed_around(folder, item.name, item.request) }
         let own = own_name(dir, s.name)
         if is_socket(s.request.url) || is_rpc(s.request.url) { notes.push("$own stays out. Only HTTP requests can be shared."); continue }
         names.push(s.name.clone())
@@ -241,7 +243,7 @@ priv fn item_text(name: str, r: Request) -> str {
 }
 
 /// Whether a line among the headers is only for this app, and does no harm in a file from someone else.
-fn is_ours(line: str) -> bool { !line.contains("\n") && !line.contains("\r") && (line.starts_with("$CHECK ") || line.starts_with(OFF_QUERY) || line.starts_with(QUERY_ORDER)) }
+fn is_ours(line: str) -> bool { !line.contains("\n") && !line.contains("\r") && (line.starts_with("$CHECK ") || line.starts_with(OFF_QUERY) || line.starts_with(QUERY_ORDER) || line == STAY || line == NO_SIGN_IN) }
 
 priv fn body_text(r: Request, shape: Shape) -> str {
     match shape {
