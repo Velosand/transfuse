@@ -1,0 +1,99 @@
+/// XML and HTML replies.
+namespace transfuse
+
+priv fn markup_reply(kind: str, text: str) -> Reply {
+    Reply { status: 200, head: "Content-Type: $kind", body: std.bytes.of_str(text) }
+}
+
+priv fn xml_laid(text: str) -> str { markup_layout(text, 2, false) ?? "not laid out" }
+priv fn html_laid(text: str) -> str { markup_layout(text, 2, true) ?? "not laid out" }
+
+priv fn packed(s: str) -> str { s.replace(" ", "").replace("\n", "") }
+priv fn look_of(r: Reply) -> (str, str) { r.readable_as(true, 2) ?? ("".clone(), "none".clone()) }
+
+test "XML gets a line for each element and keeps its text" {
+    assert xml_laid("<?xml version=\"1.0\"?><a><b x=\"1>2\">one  two</b><c/><d><e>5</e></d><f></f></a>") ==
+        "<?xml version=\"1.0\"?>\n<a>\n  <b x=\"1>2\">one  two</b>\n  <c/>\n  <d>\n    <e>5</e>\n  </d>\n  <f></f>\n</a>"
+    // Text beside elements stays as it is, since each space counts.
+    assert xml_laid("<p>Hello <b>you</b> and <i>me</i></p>") == "<p>Hello <b>you</b> and <i>me</i></p>"
+    assert xml_laid("<a><t xml:space=\"preserve\"> <b/> </t></a>") == "<a>\n  <t xml:space=\"preserve\"> <b/> </t>\n</a>"
+    assert xml_laid("<a><!-- x < y --><b><![CDATA[<raw> & ]]></b></a>") == "<a>\n  <!-- x < y -->\n  <b><![CDATA[<raw> & ]]></b>\n</a>"
+    assert xml_laid("<!DOCTYPE a [<!ENTITY x \"]>\">]><a><b/></a>") == "<!DOCTYPE a [<!ENTITY x \"]>\">]>\n<a>\n  <b/>\n</a>"
+    assert markup_layout("<a><b>1</b></a>", 0, false) == .Some("<a>\n\t<b>1</b>\n</a>")
+    // Laid out again, nothing changes.
+    let once = xml_laid("<a>\n\n<b><c>é</c></b>  </a>")
+    assert once == "<a>\n  <b>\n    <c>é</c>\n  </b>\n</a>" && xml_laid(once) == once
+}
+
+test "XML with a mistake stays as it came" {
+    for bad in ["<a><b></a>", "<a>", "<a></b>", "<a", "</a>", "<a><!-- </a>", "<A></a>", "<a>1 < 2</a>"] {
+        assert markup_layout(bad, 2, false) is .None
+        assert markup_reply("text/xml", bad).readable_as(true, 2) == .Some((bad.clone(), if bad.starts_with("<") { "xml" } else { "" }))
+    }
+}
+
+test "HTML gets a line for each block, and text stays together" {
+    assert html_laid("<!DOCTYPE html><html><head><meta charset=utf-8><title>Hi</title></head><body><p>One <b>two</b>,\n   three<br>four</p><ul><li>a</li><li><a href=\"/x\">b</a></li></ul></body></html>") ==
+        "<!DOCTYPE html>\n<html>\n  <head>\n    <meta charset=utf-8>\n    <title>Hi</title>\n  </head>\n  <body>\n    <p>One <b>two</b>, three<br>four</p>\n    <ul>\n      <li>a</li>\n      <li><a href=\"/x\">b</a></li>\n    </ul>\n  </body>\n</html>"
+    // A link around a block is a block too. Text beside a block has its own line.
+    assert html_laid("<div>x<a href=1><h1> T </h1></a> y </div>") == "<div>\n  x\n  <a href=1>\n    <h1>T</h1>\n  </a>\n  y\n</div>"
+    // The text in these stays as it is.
+    assert html_laid("<div><pre>a\n  b</pre><script>if (a < b) { x(\"</div>\") }</script></div>") == "<div>\n  <pre>a\n  b</pre>\n  <script>if (a < b) { x(\"</div>\") }</script>\n</div>"
+    assert html_laid("<SCRIPT>1</Script><P>x</p>") == "<SCRIPT>1</Script>\n<P>x</p>"
+}
+
+test "HTML with mistakes is still laid out, with nothing lost" {
+    assert html_laid("<ul><li>a<li>b</ul>") == "<ul>\n  <li>a\n  <li>b\n</ul>"
+    for bad in ["<div><b>x</div>", "</p>x", "<p>1 < 2</p>", "<div", "<!-- x", "<script>x", "<a href=\"x>y", "<", "<>", "</>", "<p>a</b></p>", "<div><span><div></span></div>", "<!", "<?", "é<b>é</b>", "</script", "<div/>x"] {
+        assert packed(html_laid(bad)) == packed(bad)
+    }
+    // Neither depth nor width makes it slow or stops it.
+    let deep = std.text.repeat("<div>", 20_000)
+    assert html_laid(deep).len() >= deep.len()
+    let both = "$deep${std.text.repeat("</div>", 20_000)}"
+    assert html_laid(both).len() > both.len()
+}
+
+test "a reply shows as XML or HTML by its type or its start" {
+    assert look_of(markup_reply("application/soap+xml; charset=utf-8", "<a><b/></a>")) == ("<a>\n  <b/>\n</a>", "xml")
+    assert look_of(markup_reply("text/plain", "\n<?xml version=\"1.0\"?><a/>")) == ("<?xml version=\"1.0\"?>\n<a/>", "xml")
+    assert look_of(markup_reply("Text/HTML", "<p>a</p><p>b</p>")) == ("<p>a</p>\n<p>b</p>", "html")
+    assert look_of(markup_reply("", "<!doctype HTML><p>a")).1 == "html"
+    // Lines of plain text stay, even if the server calls them HTML. JSON is JSON.
+    assert look_of(markup_reply("text/html", "one\ntwo <b>x</b>")) == ("one\ntwo <b>x</b>", "")
+    assert look_of(markup_reply("text/html", "{\"a\":1}")).1 == "json"
+    assert look_of(markup_reply("text/plain", "<p>a</p><p>b</p>")) == ("<p>a</p><p>b</p>", "")
+    // As it came, it only gets colours. An example and an agent get that too.
+    assert markup_reply("text/html", "<p>a</p><p>b</p>").readable_as(false, 2) == .Some(("<p>a</p><p>b</p>", "html"))
+    assert markup_reply("text/html", "<p>a</p><p>b</p>").readable() == .Some(("<p>a</p><p>b</p>", "html"))
+}
+
+/// The colours of a line, with a letter for each place.
+priv fn inks(c: Code, row: u64) -> str {
+    let spans: Vec<syntax.Span> = []
+    let had = Coloured {}
+    c.color(row, mut had, mut spans)
+    let out = ""
+    let at: u64 = 0
+    for x in spans {
+        assert x.start == at
+        at = x.end
+        out.push(std.text.repeat(match x.tone { .Keyword => "k", .Property => "a", .StringLit => "s", .Comment => "c", .Punctuation => "p", .Plain => ".", _ => "j" }, x.end - x.start))
+    }
+    let (a, b) = c.line(row)
+    assert at == b - a
+    out
+}
+
+test "tags, attributes, values and comments have colours, also over more than one line" {
+    let c = Code.of("<a b=\"1\" c=2 d>x</a>\n<!-- one\ntwo --><b\ne='3\n4'/>y", "html", false)
+    assert inks(c, 0) == "pkpapssspapspap.ppkp"
+    assert inks(c, 1) == "cccccccc"
+    assert inks(c, 2) == "cccccccpk"
+    assert inks(c, 3) == "apss"
+    assert inks(c, 4) == "sspp."
+    let s = Code.of("<script>\nlet a = 1 < 2\n</script><p>\n<style>\np { }\n</style>", "html", false)
+    assert inks(s, 1).contains("j") && inks(s, 2) == "ppkkkkkkppkp" && inks(s, 4) == "....." && inks(s, 5) == "ppkkkkkp"
+    let x = Code.of("<?xml?><!DOCTYPE a [\n<!ENTITY b>\n]><script>a</script><![CDATA[<b>]]>", "xml", false)
+    assert inks(x, 1) == "ccccccccccc" && inks(x, 2) == "ccpkkkkkkp.ppkkkkkkpccccccccc...ccc"
+}

@@ -512,7 +512,7 @@ const SETTINGS: [(str, u64, str); 25] = [
     ("theme", 0, "appearance system light dark theme mode"), ("colour", 0, "colour color accent button caret red orange green blue purple grey")
     ("zoom", 0, "zoom larger smaller size scale"), ("compact", 0, "compact layout dense rows")
     ("text", 1, "text font size larger smaller"), ("font", 1, "font typeface monospace fixed-width"), ("wrap", 1, "wrap long lines"), ("numbers", 1, "line numbers")
-    ("indent", 1, "indentation indent tab spaces json"), ("laid", 1, "lay out json format pretty raw")
+    ("indent", 1, "indentation indent tab spaces json"), ("laid", 1, "lay out json xml html format pretty raw")
     ("keys", 2, "shortcuts keys keyboard hotkeys send new request save settings zoom change")
     ("folder", 3, "saved requests folder path location files directory change"), ("fresh", 3, "headers for new requests default"), ("limit", 3, "time limit timeout seconds")
     ("history", 3, "keep a history past clear"), ("backup", 3, "backup restore export save"), ("ask", 3, "backup restore export save")
@@ -614,11 +614,11 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
         setting(s, mut v, "numbers", "Line numbers", "Beside requests and replies.", ink, quiet) { mut v =>
             toggle(p, mut v, "Line numbers", c.numbers, .Numbers(!c.numbers))
         }
-        setting(s, mut v, "indent", "Indentation", "What the Tab key types, and how JSON in replies is laid out.", ink, quiet) { mut v =>
+        setting(s, mut v, "indent", "Indentation", "What the Tab key types, and how replies are laid out.", ink, quiet) { mut v =>
             segments(p, mut v, ["2 spaces", "4 spaces", "Tab"], if c.indent == 2 { 0 } else if c.indent == 4 { 1 } else { 2 }, 240.0, { i => Msg.Indent(transfuse.INDENTS[i]) })
         }
-        setting(s, mut v, "laid", "Lay out JSON", "Puts each value of a JSON reply on its own line. When it's off, a reply shows as the server sent it.", ink, quiet) { mut v =>
-            toggle(p, mut v, "Lay out JSON", c.laid, .LayOut(!c.laid))
+        setting(s, mut v, "laid", "Lay out replies", "Puts each part of a JSON, XML or HTML reply on its own line. When it's off, a reply shows as the server sent it.", ink, quiet) { mut v =>
+            toggle(p, mut v, "Lay out replies", c.laid, .LayOut(!c.laid))
         }
         group_name(s, mut v, 2)
         if s.shows("keys") { v.col("keys", ui.Box { h: .Hug, max_w: 720.0, gap: 4.0 }) { mut v =>

@@ -1,0 +1,372 @@
+/// XML and HTML: laid out with each part on its own line, and coloured.
+namespace transfuse
+
+/// Longer text stays as it came.
+priv const MARKUP_MAX: u64 = 8_000_000
+priv const LAID_MAX: u64 = 64_000_000
+priv const NO_MATE: u64 = 0xffff_ffff
+
+/// Parts of a line of text, which don't end it. Every other element in HTML gets its own line.
+priv const INLINE: str = " a abbr acronym audio b bdi bdo big br button canvas cite code data del dfn em embed font i iframe img input ins kbd label map mark meter noscript object output picture progress q rp rt ruby s samp select small span strike strong sub sup svg textarea time tt u var video wbr "
+/// Elements of HTML that have no end.
+priv const VOID: str = " area base br col embed hr img input link meta param source track wbr "
+/// Elements of HTML whose text has to stay as it is.
+priv const VERBATIM: str = " script style pre textarea "
+
+@derive(Copy, Eq)
+priv enum TagPart { Open, Close, Leaf, Text, Note }
+
+/// A tag, a comment or the text between them.
+@derive(Copy)
+priv struct Piece {
+    part: TagPart
+    start: u64
+    end: u64
+    /// The end that belongs to a start.
+    mate: u64 = NO_MATE
+    /// Has its own line, or something in it has.
+    block: bool = false
+    /// Something in it is on its own line.
+    parted: bool = false
+    /// Has text of its own between its tags.
+    worded: bool = false
+}
+
+priv fn is_blank(b: u8) -> bool { b == 32 || (b >= 9 && b <= 13) }
+
+priv fn all_blank(text: str) -> bool {
+    for i in 0..text.len() { if !is_blank(text.byte(i)) { return false } }
+    true
+}
+
+priv fn starts_name(b: u8) -> bool { (b >= 65 && b <= 90) || (b >= 97 && b <= 122) || b == 95 || b == 58 || b >= 128 }
+
+/// Where the name that starts at `at` ends.
+priv fn name_end(text: str, at: u64) -> u64 {
+    let i = at
+    while i < text.len() && !is_blank(text.byte(i)) && text.byte(i) != 47 && text.byte(i) != 62 && text.byte(i) != 60 { i += 1 }
+    i
+}
+
+/// The name of the tag at `at`, which can be the end of an element.
+priv fn tag_name(text: str, at: u64, html: bool) -> str {
+    let from_ = if at + 1 < text.len() && text.byte(at + 1) == 47 { at + 2 } else { at + 1 }
+    let name = text[from_..name_end(text, from_)]
+    if html { low(name) } else { name.clone() }
+}
+
+priv fn is_in(names: str, name: str) -> bool { names.contains(" $name ") }
+
+/// Where the tag at `at` ends, past its `>`. A `>` in quotes doesn't end it.
+priv fn tag_end(text: str, at: u64) -> Option<u64> {
+    let quote: u8 = 0
+    let last: u8 = 0
+    for i in at..text.len() {
+        let b = text.byte(i)
+        if quote != 0 { if b == quote { quote = 0; last = b }; continue }
+        if b == 62 { return .Some(i + 1) }
+        if (b == 34 || b == 39) && last == 61 { quote = b }
+        if !is_blank(b) { last = b }
+    }
+    .None
+}
+
+/// Where a `<!DOCTYPE` ends. It can have declarations in brackets.
+priv fn doctype_end(text: str, at: u64) -> Option<u64> {
+    let quote: u8 = 0
+    let inside = false
+    for i in at..text.len() {
+        let b = text.byte(i)
+        if quote != 0 { if b == quote { quote = 0 }; continue }
+        match b {
+            34 | 39 => quote = b
+            91 => inside = true
+            93 => inside = false
+            62 => if !inside { return .Some(i + 1) }
+            _ => {}
+        }
+    }
+    .None
+}
+
+/// Where the text of a script or another such element ends: at its `</name`.
+priv fn verbatim_end(text: str, at: u64, name: str) -> u64 {
+    let i = at
+    while i < text.len() {
+        let p = text.find_from("</", i) ?? text.len()
+        if p == text.len() || tag_name(text, p, true) == name { return p }
+        i = p + 2
+    }
+    text.len()
+}
+
+priv fn after(text: str, what: str, at: u64) -> Option<u64> {
+    let p: Option<u64> = try text.find_from(what, at)
+    .Some(p? + what.len())
+}
+
+/// Splits the text into its parts. Nothing if it isn't XML. HTML can have any mistake.
+priv fn pieces_of(text: str, html: bool) -> Option<Vec<Piece>> {
+    let out: Vec<Piece> = []
+    let n = text.len()
+    let i: u64 = 0
+    while i < n {
+        let rest = text[i..n]
+        let next = if i + 1 < n { text.byte(i + 1) } else { 0 }
+        let part: TagPart = .Note
+        let block = false
+        let end: Option<u64> = .None
+        if text.byte(i) != 60 {
+            part = .Text
+            end = .Some(text.find_from("<", i) ?? n)
+        } else if rest.starts_with("<!--") {
+            end = after(text, "-->", i + 4)
+        } else if rest.starts_with("<![CDATA[") {
+            part = .Text
+            end = after(text, "]]>", i + 9)
+        } else if next == 63 {
+            block = true
+            end = after(text, if html { ">" } else { "?>" }, i + 2)
+        } else if next == 33 {
+            block = true
+            end = doctype_end(text, i)
+        } else if next == 47 || starts_name(next) {
+            end = tag_end(text, i)
+            let name = tag_name(text, i, html)
+            block = !html || !is_in(INLINE, name)
+            part = if next == 47 { .Close } else { .Open }
+            if part is .Open && end is .Some(e) {
+                if text.byte(e - 2) == 47 || (html && is_in(VOID, name)) { part = .Leaf }
+                else if html && is_in(VERBATIM, name) {
+                    let close = verbatim_end(text, e, name)
+                    part = .Note
+                    end = .Some(tag_end(text, close) ?? n)
+                }
+            }
+        } else if html {
+            part = .Text
+            end = .Some(text.find_from("<", i + 1) ?? n)
+        }
+        if end is .None && !html { return .None }
+        let e = end ?? n
+        out.push(Piece { part, start: i, end: e, block })
+        i = e
+    }
+    .Some(out)
+}
+
+/// Finds the end of each element, and what is in it. Nothing if the tags of XML don't match.
+priv fn mate_all(text: str, html: bool, mut all: Vec<Piece>) -> bool {
+    let open: Vec<u64> = []
+    for i in 0..all.len() {
+        let p = all[i]
+        match p.part {
+            .Open => { open.push(i); continue }
+            .Close => {
+                let name = tag_name(text, p.start, html)
+                let k = open.len()
+                let least = if html { k.saturating_sub(200) } else { k.saturating_sub(1) }
+                let found = false
+                while k > least && !found {
+                    k -= 1
+                    found = tag_name(text, all[open[k]].start, html) == name
+                }
+                if !found { if !html { return false } }
+                while found && open.len() > k {
+                    let o = open.pop() ?? 0
+                    if open.len() == k {
+                        all[o].mate = i
+                        if all[o].parted { all[o].block = true }
+                        all[i].block = all[o].block
+                        all[i].parted = all[o].parted
+                    }
+                    if open.len() > 0 && (all[o].block || all[o].parted) { all[open[open.len() - 1]].parted = true }
+                }
+                if found { continue }
+            }
+            .Text => if open.len() > 0 && !all_blank(text[p.start..p.end]) { all[open[open.len() - 1]].worded = true }
+            _ => {}
+        }
+        if p.block && open.len() > 0 { all[open[open.len() - 1]].parted = true }
+    }
+    html || open.is_empty()
+}
+
+/// XML or HTML with each element on its own line, `indent` spaces further in than the one around it, or a tab for 0.
+/// An element with text in it stays on one line, since spaces can count there. Nothing if it can't be laid out.
+pub fn markup_layout(text: str, indent: u64, html: bool) -> Option<str> {
+    if text.len() > MARKUP_MAX { return .None }
+    let all = pieces_of(text, html)?
+    if !mate_all(text, html, mut all) { return .None }
+    let step = if indent == 0 { "\t" } else { std.text.repeat(" ", indent) }
+    let out = ""
+    let deep: u64 = 0
+    // Whether text goes on in this line, a space comes before it, and it is the first in an element.
+    let (run, gap, fresh) = (false, false, false)
+    let i: u64 = 0
+    while i < all.len() {
+        if out.len() > LAID_MAX { return .None }
+        let p = all[i]
+        let part = text[p.start..p.end]
+        i += 1
+        if p.part is .Text && all_blank(part) { gap = true; continue }
+        let closes = p.part is .Close
+        if p.block || !html {
+            if closes && p.parted { deep = deep.saturating_sub(1) }
+            // The end of an element that has only text comes right after it.
+            if !(closes && run && !p.parted) { new_line(mut out, step, deep) }
+            run = false
+            gap = false
+            fresh = false
+            if p.part is .Open && p.mate != NO_MATE {
+                if !html && (p.worded || !p.parted || part.contains("xml:space=\"preserve\"")) {
+                    out.push(text[p.start..all[p.mate].end])
+                    i = p.mate + 1
+                    continue
+                }
+                if p.parted { deep += 1 } else { run = true; fresh = true }
+            } else if p.part is .Open { run = true; fresh = true }
+            out.push(if p.part is .Text { part.trim() } else { part })
+            continue
+        }
+        if !run { new_line(mut out, step, deep); fresh = true }
+        run = true
+        if p.part is .Text && !part.starts_with("<![CDATA[") {
+            for j in p.start..p.end {
+                let b = text.byte(j)
+                if is_blank(b) { gap = true; continue }
+                // The start of a word: all of it goes out at once.
+                if j > p.start && !is_blank(text.byte(j - 1)) { continue }
+                let e = j
+                while e < p.end && !is_blank(text.byte(e)) { e += 1 }
+                if gap && !fresh { out.push(" ") }
+                gap = false
+                fresh = false
+                out.push(text[j..e])
+            }
+            continue
+        }
+        if gap && !fresh { out.push(" ") }
+        gap = false
+        fresh = false
+        out.push(part)
+    }
+    .Some(out)
+}
+
+priv fn new_line(mut out: str, step: str, deep: u64) {
+    if !out.is_empty() { out.push("\n") }
+    for _ in 0..std.num.min(deep, 100) { out.push(step) }
+}
+
+/// `html` or `xml` if the text is one of them, or "".
+pub fn markup_kind(kind: str, text: str) -> str {
+    let kind = low(kind)
+    if !text.starts_with("<") { return "" }
+    let head = low(text[0..std.text.floor_char_boundary(text, std.num.min(text.len(), 16))])
+    if kind.contains("html") || head.starts_with("<!doctype html") || head.starts_with("<html") { "html" }
+    else if kind.contains("xml") || head.starts_with("<?xml") { "xml" } else { "" }
+}
+
+// What a line of XML or HTML starts in. In a tag, 1 or 2 more is in quotes, and 4 or 8 more is the tag of a script or a style.
+priv const IN_TEXT: u8 = 0
+priv const IN_COMMENT: u8 = 1
+priv const IN_CDATA: u8 = 2
+priv const IN_NOTE: u8 = 3
+priv const IN_DOCTYPE: u8 = 4
+priv const IN_BRACKETS: u8 = 5
+priv const IN_TAG: u8 = 8
+priv const IN_SCRIPT: u8 = 20
+priv const IN_STYLE: u8 = 21
+
+priv fn ink(mut out: Vec<syntax.Span>, start: u64, end: u64, tone: syntax.Tone) {
+    if start < end { out.push(syntax.Span { start, end, tone }) }
+}
+
+/// Colours a line that starts in `mode`, and gives what the next line starts in. `quick` only does the latter.
+pub fn markup_line(line: str, mode: u8, html: bool, quick: bool, mut out: Vec<syntax.Span>) -> u8 {
+    let n = line.len()
+    let mode = mode
+    let i: u64 = 0
+    while i < n {
+        let from_ = i
+        if mode == IN_TEXT {
+            i = line.find_from("<", i) ?? n
+            ink(mut out, from_, i, .Plain)
+            if i == n { break }
+            let rest = line[i..n]
+            let next = if i + 1 < n { line.byte(i + 1) } else { 0 }
+            if rest.starts_with("<!--") { mode = IN_COMMENT; ink(mut out, i, i + 4, .Comment); i += 4 }
+            else if rest.starts_with("<![CDATA[") { mode = IN_CDATA; ink(mut out, i, i + 9, .Comment); i += 9 }
+            else if next == 63 { mode = IN_NOTE; ink(mut out, i, i + 2, .Comment); i += 2 }
+            else if next == 33 { mode = IN_DOCTYPE; ink(mut out, i, i + 2, .Comment); i += 2 }
+            else if next == 47 || starts_name(next) {
+                let a = if next == 47 { i + 2 } else { i + 1 }
+                let b = name_end(line, a)
+                ink(mut out, i, a, .Punctuation)
+                ink(mut out, a, b, .Keyword)
+                let name = if html && next != 47 { low(line[a..b]) } else { "" }
+                mode = IN_TAG + (if name == "script" { 4 } else if name == "style" { 8 } else { 0 })
+                i = b
+            } else { ink(mut out, i, i + 1, .Plain); i += 1 }
+        } else if mode <= IN_NOTE {
+            let end = after(line, if mode == IN_COMMENT { "-->" } else if mode == IN_CDATA { "]]>" } else if html { ">" } else { "?>" }, i)
+            i = end ?? n
+            if mode == IN_CDATA {
+                let text = if end is .Some(e) { e - 3 } else { n }
+                ink(mut out, from_, text, .Plain)
+                ink(mut out, text, i, .Comment)
+            } else { ink(mut out, from_, i, .Comment) }
+            if end is .Some(_) { mode = IN_TEXT }
+        } else if mode <= IN_BRACKETS {
+            while i < n && mode != IN_TEXT {
+                let b = line.byte(i)
+                if b == 91 { mode = IN_BRACKETS } else if b == 93 { mode = IN_DOCTYPE } else if b == 62 && mode == IN_DOCTYPE { mode = IN_TEXT }
+                i += 1
+            }
+            ink(mut out, from_, i, .Comment)
+        } else if mode >= IN_SCRIPT {
+            let name = if mode == IN_SCRIPT { "script" } else { "style" }
+            let end = verbatim_end(line, i, name)
+            if quick {} else if mode == IN_SCRIPT && end > i {
+                let spans: Vec<syntax.Span> = []
+                let lexer = syntax.start("js")
+                syntax.lex_line(mut lexer, line[i..end], mut spans)
+                for x in spans { ink(mut out, from_ + x.start, from_ + x.end, x.tone) }
+            } else { ink(mut out, i, end, .Plain) }
+            i = end
+            if end < n { mode = IN_TEXT }
+        } else if (mode & 3) != 0 {
+            let end = after(line, if (mode & 3) == 1 { "\"" } else { "'" }, i)
+            i = end ?? n
+            ink(mut out, from_, i, .StringLit)
+            if end is .Some(_) { mode = mode & 0xfc }
+        } else {
+            let b = line.byte(i)
+            if b == 62 {
+                ink(mut out, i, i + 1, .Punctuation)
+                let closed = i > 0 && line.byte(i - 1) == 47
+                mode = if closed && !html { IN_TEXT } else if mode == IN_TAG + 4 { IN_SCRIPT } else if mode == IN_TAG + 8 { IN_STYLE } else { IN_TEXT }
+                i += 1
+            } else if b == 34 || b == 39 {
+                ink(mut out, i, i + 1, .StringLit)
+                mode += if b == 34 { 1 } else { 2 }
+                i += 1
+            } else if b == 61 {
+                ink(mut out, i, i + 1, .Punctuation)
+                i += 1
+                // A value without quotes.
+                let a = i
+                while i < n && !is_blank(line.byte(i)) && line.byte(i) != 62 && (i > a || (line.byte(i) != 34 && line.byte(i) != 39)) { i += 1 }
+                ink(mut out, a, i, .StringLit)
+            } else if b == 47 || is_blank(b) {
+                ink(mut out, i, i + 1, .Punctuation)
+                i += 1
+            } else {
+                while i < n && !is_blank(line.byte(i)) && line.byte(i) != 61 && line.byte(i) != 62 && line.byte(i) != 47 { i += 1 }
+                ink(mut out, from_, i, .Property)
+            }
+        }
+    }
+    mode
+}

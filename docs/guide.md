@@ -140,9 +140,9 @@ These are in Settings, for the text of requests and replies:
 
 - **Wrap long lines** shows a long line on as many rows as it needs, so you don't have to scroll sideways. It is off at first.
 - **Line numbers** can be turned off.
-- **Indentation** is 2 spaces, 4 spaces or a tab. It is what the Tab key types, and how JSON in replies is laid out.
+- **Indentation** is 2 spaces, 4 spaces or a tab. It is what the Tab key types, and how replies are laid out.
 - **Compact layout** makes rows and lines less high, so more of them fit.
-- **Lay out JSON** puts each value of a JSON reply on its own line. Turn it off to start with Raw, the text as the server sent it. Save always keeps the exact bytes.
+- **Lay out replies** puts each part of a JSON, XML or HTML reply on its own line. Turn it off to start with Raw, the text as the server sent it. Save always keeps the exact bytes.
 
 ## New requests, time limit and start
 
@@ -313,7 +313,7 @@ When you open another request and come back, the last reply is still there, with
 
 Under a reply, choose how to show it. The request isn't sent again.
 
-- **Formatted** lays JSON out, with each value on its own line. Other text stays as it is.
+- **Formatted** lays JSON, XML and HTML out, with each value or element on its own line. Text inside an element stays together. Other text stays as it is, and so does XML with a mistake in it.
 - **Raw** is the text as the server sent it.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
 

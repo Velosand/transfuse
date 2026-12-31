@@ -20,6 +20,8 @@ pub struct Code {
     editable: bool = true
     /// Where each line starts.
     starts: Vec<u64> = [0]
+    /// What each line of XML or HTML starts in, such as a comment.
+    modes: Vec<u8> = []
     /// Where each row starts, if long lines are wrapped after `wrap` columns.
     rows: Vec<u64> = []
     wrap: u64 = 0
@@ -150,6 +152,17 @@ priv fn Code.index(mut c: Code) {
     for row in 0..c.starts.len() {
         let (a, b) = c.whole_line(row)
         c.cols = std.num.max(c.cols, if c.ascii { b - a } else { text_cols(c.text[a..b]) })
+    }
+    c.modes.clear()
+    if c.lang == "xml" || c.lang == "html" {
+        let mode: u8 = 0
+        let none: Vec<syntax.Span> = []
+        for row in 0..c.starts.len() {
+            c.modes.push(mode)
+            let (a, b) = c.whole_line(row)
+            mode = markup_line(c.text[a..b], mode, c.lang == "html", true, mut none)
+            none.clear()
+        }
     }
     for (end, _) in std.mem.replace(mut c.shut, []) { let _ = c.shut_at(end) }
     c.fold_all()
@@ -756,6 +769,8 @@ priv fn Code.color_line(c: Code, a: u64, b: u64, mut out: Vec<syntax.Span>) {
             syntax.lex_line(mut lexer, rest, mut spans)
         } else { spans.push(syntax.Span { start: 0, end: n - 11, tone: .Plain }) }
         for x in spans { out.push(syntax.Span { start: x.start + 11, end: x.end + 11, tone: x.tone }) }
+    } else if c.lang == "xml" || c.lang == "html" {
+        let _ = markup_line(c.text[a..b], c.modes[place_in(c.starts, a)], c.lang == "html", false, mut out)
     } else {
         let lexer = syntax.start(c.lang)
         syntax.lex_line(mut lexer, c.text[a..b], mut out)

@@ -306,10 +306,9 @@ priv const STAND_IN: str = "@transfuse-name-"
 
 /// The body as text to read, with JSON laid out, and the language to colour it as.
 /// `.None` if it isn't text.
-pub fn Reply.readable(r: Reply) -> Option<(str, str)> { r.readable_as(true, 2) }
+pub fn Reply.readable(r: Reply) -> Option<(str, str)> { r.read_as(true, 2) }
 
-/// The same with JSON as it came, or with another indentation.
-pub fn Reply.readable_as(r: Reply, laid: bool, indent: u64) -> Option<(str, str)> {
+priv fn Reply.read_as(r: Reply, laid: bool, indent: u64) -> Option<(str, str)> {
     for i in 0..std.num.min(r.body.len(), 4096) { if r.body[i] == 0 { return .None } }
     let text = std.text.from_utf8_lossy(r.body)
     let kind = r.header("content-type")
@@ -318,7 +317,16 @@ pub fn Reply.readable_as(r: Reply, laid: bool, indent: u64) -> Option<(str, str)
         if !laid { return .Some((text, "json")) }
         if laid_out(text, indent) is .Some(pretty) { return .Some((pretty, "json")) }
     }
-    .Some((text, if kind.contains("javascript") { "js" } else if kind.contains("json") { "json" } else { "" }))
+    .Some((text, if kind.contains("javascript") { "js" } else if kind.contains("json") { "json" } else { markup_kind(kind, head) }))
+}
+
+/// The same for the window, with XML and HTML laid out too, another indentation, or everything as it came.
+pub fn Reply.readable_as(r: Reply, laid: bool, indent: u64) -> Option<(str, str)> {
+    let (text, lang) = r.read_as(laid, indent)?
+    if laid && (lang == "xml" || lang == "html") {
+        if markup_layout(text.trim(), indent, lang == "html") is .Some(pretty) { return .Some((pretty, lang)) }
+    }
+    .Some((text, lang))
 }
 
 /// `micros` for people, such as `132 ms` or `1.24 s`.
