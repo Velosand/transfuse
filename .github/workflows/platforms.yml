@@ -1,4 +1,4 @@
-# Builds and tries the app on Linux, Windows and Intel Macs. Run it by hand.
+# Builds and tries the app on Linux, Windows and Macs. Run it by hand. release.yml runs it too.
 name: Platforms
 on:
   workflow_dispatch:
@@ -12,6 +12,14 @@ on:
         description: Measure Postman too
         type: boolean
         default: false
+  workflow_call:
+    inputs:
+      only:
+        type: string
+        default: all
+      postman:
+        type: boolean
+        default: false
 permissions:
   contents: read
 env:
@@ -19,7 +27,7 @@ env:
 
 jobs:
   linux:
-    if: inputs.only == 'all' || inputs.only == 'linux'
+    if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'linux'
     # The tests and the app run beside each other, each on a machine of its own.
     strategy:
       fail-fast: false
@@ -94,7 +102,8 @@ jobs:
           strip build/transfuse/transfuse
           cp /usr/local/lib/libwgpu_native.so build/transfuse/
           patchelf --set-rpath '$ORIGIN' build/transfuse/transfuse
-          tar czf build/transfuse-linux-x86_64.tar.gz -C build transfuse
+          cp LICENSE.md THIRD-PARTY-NOTICES.md build/transfuse/
+          tar czf build/transfuse-linux-x86_64.tar.gz --owner=root --group=root -C build transfuse
           ls -l build build/transfuse
           sudo rm /usr/local/lib/libwgpu_native*
           ldd build/transfuse/transfuse
@@ -142,7 +151,7 @@ jobs:
             build/*.AppImage
 
   windows:
-    if: inputs.only == 'all' || inputs.only == 'windows'
+    if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'windows'
     # The tests and the app run beside each other, each on a machine of its own.
     strategy:
       fail-fast: false
@@ -197,7 +206,7 @@ jobs:
           clang --version
           blood build transfuse.app.main --opt z --lto full --strip-blame -o build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
-          Compress-Archive build/Transfuse.exe build/transfuse-windows-x86_64.zip
+          Compress-Archive build/Transfuse.exe, LICENSE.md, THIRD-PARTY-NOTICES.md build/transfuse-windows-x86_64.zip
           curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\nsis.zip" https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip
           if ((Get-FileHash "$env:RUNNER_TEMP\nsis.zip").Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') { throw 'Wrong checksum' }
           Expand-Archive "$env:RUNNER_TEMP\nsis.zip" "$env:RUNNER_TEMP\nsis"
@@ -288,9 +297,9 @@ jobs:
 
   # Uses the app on Apple silicon.
   mac-arm:
-    if: inputs.only == 'all' || inputs.only == 'mac-intel'
+    if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'mac-intel'
     runs-on: macos-15
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install Blood
@@ -300,9 +309,25 @@ jobs:
           echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
           mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
           dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
-          echo "BLOOD_CC=$(xcrun --find clang)" >> "$GITHUB_ENV"
       - run: blood pkg fetch
-      - run: sh tools/bundle.sh
+      - uses: actions/cache@v6
+        id: llvm
+        with:
+          path: .toolchain
+          key: llvm-${{ hashFiles('tools/toolchain.sh') }}
+      - name: Get the compiler for a small app
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: sh tools/toolchain.sh
+      # The released apps are built with the SDK of macOS 15.2.
+      - name: Build
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.2.app
+        run: |
+          sh tools/bundle.sh
+          ls -l build/Transfuse.app/Contents/MacOS/transfuse
+          mkdir build/zip
+          cp -R build/Transfuse.app LICENSE.md THIRD-PARTY-NOTICES.md build/zip/
+          ditto --norsrc -c -k build/zip build/transfuse-mac-arm64.zip
       - name: Use it
         run: |
           nohup python3 tests/server.py >/dev/null 2>&1 &
@@ -312,7 +337,9 @@ jobs:
         if: always()
         with:
           name: mac-arm
-          path: build/*.png
+          path: |
+            build/*.png
+            build/*.zip
 
   mac-intel:
     needs: mac-intel-build
