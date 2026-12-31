@@ -2490,10 +2490,13 @@ pub fn main() -> u8 {
             if phone(mut s, mut rpc, exe) { r.invalidate(ui.app.MAIN) }
             if serve_mock(mut s, mut mock) { r.invalidate(ui.app.MAIN) }
             if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
-            if fetch_new(mut s, mut update, std.path.join(std.sys.Env.var("TEMP") ?? home, "Transfuse-update")) { r.invalidate(ui.app.MAIN) }
-            if s.getting is .Ready { path } {
-                // The installer waits for the app to close.
-                if transfuse.start_setup(path) { let _ = s.store(); running = false } else { s.getting = .Failed; r.invalidate(ui.app.MAIN) }
+            // Only Windows has an installer. Other systems leave this out of the app.
+            if transfuse.WINDOWS {
+                if fetch_new(mut s, mut update, std.path.join(std.sys.Env.var("TEMP") ?? home, "Transfuse-update")) { r.invalidate(ui.app.MAIN) }
+                if s.getting is .Ready { path } {
+                    // The installer waits for the app to close.
+                    if transfuse.start_setup(path) { let _ = s.store(); running = false } else { s.getting = .Failed; r.invalidate(ui.app.MAIN) }
+                }
             }
             let mono = s.mono()
             let _ = r.with_window(ui.app.MAIN, { mut w => s.letter_w = w.measure_text("00000000000000000000", mono.size_pt, mono.face, "") / 20.0 })
