@@ -2,11 +2,12 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters. 0.25.0 adds many small helpers: duplicate, undo, suggestions for names, a filter for replies, one sign-in for a folder, and copying as JavaScript or Python. 0.26.0 lays out XML and HTML replies and gives them colours. 0.26.1 selects text in fields with the mouse, and fixes shortcuts with other keyboard layouts on a Mac.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters. 0.25.0 adds many small helpers: duplicate, undo, suggestions for names, a filter for replies, one sign-in for a folder, and copying as JavaScript or Python. 0.26.0 lays out XML and HTML replies and gives them colours. 0.26.1 selects text in fields with the mouse, and fixes shortcuts with other keyboard layouts on a Mac. 0.27.0 shows replies as Base64. 0.27.1 shows the folder with your requests with backslashes on Windows.
 
 ### Added
 
-- **0.27.0:** The app remembers the size of the window and opens with it the next time. Before, it opened with the same size every time.
+- **0.28.0:** The app remembers the size of the window and opens with it the next time. Before, it opened with the same size every time.
+- **0.27.0:** Replies can be shown as Base64. Click Base64 under the reply, beside Hex, and Copy takes all of it on one line, such as an image to paste into JSON. It works for replies up to 10 MB. Before, you had to save the reply and use another tool.
 - **0.26.0:** XML and HTML replies are laid out, with each element on its own line, and have colours for tags, attributes and comments. Raw still shows the text as it came, and Save keeps the exact bytes. The setting Lay out JSON is now called Lay out replies. Before, such a reply was plain text, often all on one line.
 - **0.25.0:** Requests can be duplicated. Click More at the top and choose Duplicate, or press Command-D, or Ctrl-D on Windows and Linux. Before, you had to make a new request and copy each part into it.
 - **0.25.0:** New shortcuts. Command-L goes to the address, Command-K to Search, and Command-J and Command-Shift-J to the next and the previous request. Return in Search opens the first request it finds. If you gave these keys to something else, that stays. Before, all of this needed the mouse.
@@ -55,6 +56,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
+- **0.27.1:** On Windows, the folder with your requests is shown with backslashes only, such as `C:\Users\you\Transfuse`, in Settings and in messages. Before, it was `C:\Users\you/Transfuse`.
 - **0.26.1:** Text in the address and in every other one-line field can be selected with the mouse or the trackpad. Drag over it, double-click a word, or click three times for all of it. Before, a click only moved the cursor, so you needed Shift and the arrow keys.
 - **0.26.1:** On a Mac with a Cyrillic, Greek or other keyboard layout without Latin letters, Command-C, Command-V and the other shortcuts work. Before, they did nothing until you switched to a Latin layout.
 - **0.24.0:** On a Mac, the window has the keyboard again as soon as a file dialog closes. Before, it could take a click first, so Escape didn't close Share after you saved a file.

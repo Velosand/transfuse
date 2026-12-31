@@ -99,6 +99,8 @@ Shot reply
 if (!(Expect 'Ada Lovelace')) { Fail 'copying a reply' }
 Click 736 666; Shot hex          # Hex, under the reply
 if (!(Expect '000000  7b 22 75 73')) { Fail 'showing the bytes of a reply' }
+Click 780 666; Shot base64       # Base64, beside it
+if (!(Expect 'eyJ1c2VycyI6')) { Fail 'showing a reply as Base64' }
 
 Click 80 28                      # New request
 Click 600 66; Keys 'wrong.test'; Drag 800 66 340; Shot dragged; Keys 'localhost:8765/x'   # Dragging over the address selects it

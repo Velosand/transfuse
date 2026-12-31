@@ -8,3 +8,13 @@ test "bytes are shown in rows" {
     let text = hex_rows(big, 16)
     assert text.contains("\n03fff0  00 00") && !text.contains("\n040000") && text.ends_with("The first 256 KB of 300.00 KB. Save keeps all of it.")
 }
+
+test "Base64 has all of the bytes, or says why not" {
+    assert base64_text([0u8, 255, 16]) == "AP8Q" && base64_text([]) == ""
+    let big: Vec<u8> = std.bytes.Bytes.into_vec(std.bytes.Bytes.zeroed(10_000_001))
+    assert base64_text(big).starts_with("Base64 shows replies up to 10 MB.")
+    big.pop()?
+    let c = Code.of(base64_text(big), "base64", false)
+    let _ = c.lay(80, 14.0, 2)
+    assert c.text.len() == 13_333_336 && c.count() == 166_667
+}

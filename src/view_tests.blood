@@ -677,6 +677,11 @@ test "the list says where requests are kept, and explains the look for updates i
         assert r.s.short_folder() == "~/work/api"
         r.s.folder = "/Users/mean/api"
         assert r.s.short_folder() == "/Users/mean/api"
+        r.s.home = "C:\\Users\\me\\Transfuse"
+        r.s.folder = r.s.home.clone()
+        assert r.s.short_folder() == "~\\Transfuse"
+        r.s.folder = "C:\\Users\\mean\\api"
+        assert r.s.short_folder() == "C:\\Users\\mean\\api"
         r.s.folder = "/box"
 
         r.s.explain = true
@@ -1300,6 +1305,14 @@ test "a reply is shown laid out, as it came and as bytes" {
         // Copy takes what is on show, and Save the bytes.
         tell(mut r.s, .CopyReply)
         assert r.s.copied is .Some(text) && text == r.s.reply.text && r.s.raw is .Some(raw) && raw == std.bytes.of_str(body)
+        // Base64 is one line for Copy, and wrapped on show, also if other text isn't.
+        r.does(.Activate { id: row.child("Base64") })
+        assert r.s.reply.text == "eyJhIjogIDF9" && r.s.raw is .Some(raw) && raw == std.bytes.of_str(body)
+        r.s.reply = transfuse.Code.of(std.text.repeat("eyJh", 100), "base64", false)
+        r.s.letter_w = 7.5
+        assert r.s.fit() && !r.s.choices.wrap && r.s.reply.count() > 1
+        r.s.letter_w = 0.0
+        r.does(.Activate { id: row.child("Hex") })
         // The choice stays for the next reply, until another request is opened.
         tell(mut r.s, .Send)
         r.s.arrived(come)
@@ -1317,6 +1330,8 @@ test "a reply is shown laid out, as it came and as bytes" {
         assert r.s.reply.text.starts_with("This reply isn't text.")
         tell(mut r.s, .Look(.Hex))
         assert r.s.reply.text.starts_with("000000  00 ff ")
+        tell(mut r.s, .Look(.Base64))
+        assert r.s.reply.text == "AP8="
         tell(mut r.s, .Look(.Raw))
         assert r.s.reply.text.starts_with("This reply isn't text.")
         // The setting says what it starts with.

@@ -2097,7 +2097,7 @@ fn talk_wait(s: App) -> u64 needs { std.sys.Clock } { if transfuse.now_ms() < s.
 priv fn App.show_again(mut s: App) {
     let .Some(r) = s.reply_again() else { return }
     // Only the system can read another encoding.
-    if !(s.looks() is .Hex) && !r.encoding().is_empty() { s.redo = true; return }
+    if !s.looks().of_bytes() && !r.encoding().is_empty() { s.redo = true; return }
     s.put_again(r)
 }
 
@@ -2125,6 +2125,10 @@ pub fn App.looks(s: App) -> transfuse.Look { s.look ?? if s.choices.laid { .Form
 /// Shows the body of a reply.
 priv fn App.put_reply(mut s: App, r: transfuse.Reply) {
     let look = s.looks()
+    if look is .Base64 && r.rpc.is_empty() {
+        s.reply = transfuse.Code.of(transfuse.base64_text(if r.raw.is_empty() { r.body } else { r.raw }), "base64", false)
+        return
+    }
     if look is .Hex && r.rpc.is_empty() {
         let w = s.room_w
         let room = w - s.layout.side_in(w) - s.ask_w(w) - transfuse.GUTTER - transfuse.PAD
@@ -2153,7 +2157,8 @@ fn App.fit(mut s: App) -> bool {
     // One column stays free for the caret.
     let ask = if c.wrap && cw > 0.0 { std.num.max((ask - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
     let list = if c.wrap && cw > 0.0 { std.num.max((answer - 24.0 - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
-    let answer = if c.wrap && cw > 0.0 { std.num.max((answer - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
+    let fits = if cw > 0.0 { std.num.max((answer - gutter - transfuse.PAD) / cw, 11.0).to_u64() - 1 } else { 0 }
+    let answer = if c.wrap { fits } else { 0 }
     let left = if s.seeking is .Some(.Body) { s.finder.value.clone() } else { "" }
     let right = if s.seeking is .Some(.Reply) { s.finder.value.clone() } else { "" }
     s.headers.seek(left)
@@ -2171,7 +2176,8 @@ fn App.fit(mut s: App) -> bool {
     new = s.query.lay(ask, gutter, c.indent) || new
     new = s.query_vars.lay(ask, gutter, c.indent) || new
     new = s.example.lay(answer, gutter, c.indent) || new
-    new = s.reply.lay(answer, gutter, c.indent) || new
+    // Base64 is one long line, so it is always wrapped.
+    new = s.reply.lay(if s.reply.lang == "base64" { fits } else { answer }, gutter, c.indent) || new
     new = s.reply_head.lay(answer, gutter, c.indent) || new
     new = s.sent.lay(answer, gutter, c.indent) || new
     new = s.run.log.lay(list, gutter, c.indent) || new
@@ -2257,7 +2263,7 @@ fn App.note_last(mut s: App) needs { std.sys.Fs } {
 priv fn App.restore(mut s: App, b: Back) needs { std.sys.Fs } {
     s.stop()
     let .Some((bytes, _)) = s.packed() else { s.backed = "Nothing was restored, because a file in ${s.folder} can't be read or is too large, so it can't be kept first."; return }
-    let before = std.path.join(s.folder, transfuse.backup_name("Before restoring", s.now))
+    let before = std.path.join_in(std.path.host_flavor(), s.folder, transfuse.backup_name("Before restoring", s.now))
     let done: Option<()> = try std.sys.Fs.make_dir_all(s.folder)
     if done is .Some(_) { done = try std.sys.Fs.write(before, bytes) }
     if done is .None { s.backed = "Nothing was restored, because what you have now couldn't be saved to ${s.folder} first."; return }
@@ -2381,7 +2387,7 @@ pub fn App.paste(mut s: App, text: str, mut cmds: ui.Cmds<Msg>) {
 
 /// `~/Transfuse`, which holds the saved requests, or names the folder that does.
 priv fn home_folder() -> str needs { std.sys.Env } {
-    std.path.join(std.sys.home_dir() ?? "/tmp", "Transfuse")
+    std.path.join_in(std.path.host_flavor(), std.sys.home_dir() ?? "/tmp", "Transfuse")
 }
 
 /// The path in the Mac's dialog can be this long.
