@@ -6,6 +6,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- **Next:** An import from Postman or Bruno keeps passwords and tokens out of the request files. A typed token becomes a name such as `{{imported_token}}`, and its value goes to a private file, which you can edit under Variables. The import also adds the private files to `.gitignore`. Before, tokens were written into the `.http` and `.env` files, so they were easy to commit by accident.
 - **0.28.0:** The app remembers the size of the window and opens with it the next time. Before, it opened with the same size every time.
 - **0.27.0:** Replies can be shown as Base64. Click Base64 under the reply, beside Hex, and Copy takes all of it on one line, such as an image to paste into JSON. It works for replies up to 10 MB. Before, you had to save the reply and use another tool.
 - **0.26.0:** XML and HTML replies are laid out, with each element on its own line, and have colours for tags, attributes and comments. Raw still shows the text as it came, and Save keeps the exact bytes. The setting Lay out JSON is now called Lay out replies. Before, such a reply was plain text, often all on one line.

@@ -328,7 +328,9 @@ fn hide(r: Request) -> Request {
     out
 }
 
-fn hide_address(url: str) -> str {
+fn hide_address(url: str) -> str { let t = Tuck {}; swap_address(url, mut t) }
+
+priv fn swap_address(url: str, mut t: Tuck) -> str {
     let start = url.find("://") ?? 0
     if start > 0 { start += 3 }
     let query = url.find("?") ?? url.len()
@@ -337,7 +339,12 @@ fn hide_address(url: str) -> str {
     let out = url[0..start].clone()
     let at: u64 = 0
     while (try host.find_from("@", at)) is .Ok(i) { at = i + 1 }
-    if at > 0 { out.push("${veil(host[0..at - 1])}@") }
+    if at > 0 {
+        let user = host[0..at - 1].clone()
+        let colon = user.find(":") ?? user.len()
+        // Only the password has to go, and the name can stay.
+        out.push(if t.on && colon + 1 < user.len() { "${user[0..colon]}:${t.put("password", user[colon + 1..user.len()].clone(), false)}@" } else { "${t.put("token", user, false)}@" })
+    }
     out.push(host[at..host.len()])
     out.push(url[start + host.len()..std.num.max(query, start + host.len())])
     if query >= url.len() { return out }
@@ -346,7 +353,7 @@ fn hide_address(url: str) -> str {
         out.push(if first { "?" } else { "&" })
         first = false
         let eq = part.find("=") ?? part.len()
-        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=${veil(part[eq + 1..part.len()])}" } else { part.clone() })
+        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=${t.put(part[0..eq].clone(), part[eq + 1..part.len()].clone(), false)}" } else { part.clone() })
     }
     out
 }

@@ -166,6 +166,37 @@ test "a request uses the values of the environment that is chosen" {
     }
 }
 
+test "secrets of an import are in private files that the Variables tab shows" {
+    provide { transfuse.Keys, std.sys.MemFs } {
+        std.sys.Fs.write("/shop.json", std.bytes.of_str(r#"{"info": {"name": "Shop"}, "item": [{"name": "A", "request": {"url": "a.test", "header": [{"key": "Authorization", "value": "Bearer abc"}]}}]}"#))?
+        std.sys.Fs.write("/env.json", std.bytes.of_str(r#"{"name": "Local", "values": [{"key": "token", "value": "e1"}]}"#))?
+        let s = App.start("/box")
+        s.import_file("/shop.json")
+        assert s.reply.text == "Imported 1 request into the Shop folder.\nMoved 1 password or token to private files, which git ignores.\nTo see them, open Variables and choose the one that says private.\n"
+        s.import_file("/env.json")
+        assert s.env == "Local" && s.vars.text == "token=\n"
+        tell(mut s, .Open(0))
+        assert s.scopes() == [("Local.env", "Local environment"), (".Local.secrets", "Local environment, private"), ("Shop/variables.env", "Shop folder"), ("Shop/.variables.secrets", "Shop folder, private"), ("variables.env", "All requests")]
+        tell(mut s, .Send)
+        assert s.outbox is .Some(r) && r.headers == "Authorization: Bearer abc"
+        tell(mut s, .Cancel)
+        // A private file is edited like the others.
+        tell(mut s, .Choose(.Scope, 3))
+        assert s.vars.text == "imported_token=abc\n" && !s.on_env()
+        type_vars(mut s, "more=1\n")
+        tell(mut s, .Autosave)
+        assert std.sys.Fs.read_text("/box/Shop/.variables.secrets")?.contains("more=1\n") && !std.sys.Fs.read_text("/box/Shop/variables.env")?.contains("more")
+        // It goes along with its environment.
+        tell(mut s, .Choose(.Scope, 0))
+        tell(mut s, .EnvName("Work"))
+        tell(mut s, .Autosave)
+        assert s.env == "Work" && std.sys.Fs.read_text("/box/.Work.secrets")? == "token=e1\n" && !std.sys.Fs.exists("/box/.Local.secrets")?
+        tell(mut s, .DeleteEnv)
+        tell(mut s, .DeleteEnv)
+        assert !std.sys.Fs.exists("/box/.Work.secrets")? && s.scopes().len() == 3
+    }
+}
+
 test "folders have values of their own" {
     provide { std.sys.MemFs } {
         transfuse.save("/box", "Shop/Users/List", transfuse.Request { url: "{{host}}/{{v}}" })?

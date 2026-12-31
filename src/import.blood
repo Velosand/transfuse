@@ -24,7 +24,7 @@ priv fn add_collection(root: std.json.Value, known: Map<str, str>, mut out: Impo
     for v in list_of(root, "variable") {
         let key = text_of(v, "key")
         if key.is_empty() { key = text_of(v, "id") }
-        vars.push(Pair { name: key, value: text_of(v, "value"), off: off(v) })
+        vars.push(Pair { name: key, value: text_of(v, "value"), off: off(v), secret: text_of(v, "type") == "secret" })
     }
     let known = known.clone()
     add_vars(vars, mut known)
@@ -36,35 +36,42 @@ priv fn add_collection(root: std.json.Value, known: Map<str, str>, mut out: Impo
 pub fn keep_import(folder: str, got: Imported, mut saved: Vec<Saved>) -> (u64, Vec<str>) needs { std.sys.Fs } {
     let notes = got.notes.clone()
     let count: u64 = 0
+    // This comes first, so git never sees a secret.
+    if !keep_ignored(folder) { notes.push("The .gitignore couldn't be changed, so look before you put this folder in git") }
     for item in got.list {
         if (try save_new(folder, item.name, item.request)) is .Err(_) { return (count, notes) }
         saved.push(item.clone())
         count += 1
     }
     for (dir, vars) in got.vars {
-        if (try replace_file(std.path.join(folder, "$dir/$SHARED.env"), pairs_text(vars))) is .Err(_) { notes.push("$dir: its variables couldn't be saved") }
+        if !keep_vars(folder, "$dir/$SHARED.env", vars) { notes.push("$dir: its variables couldn't be saved") }
     }
     let envs = envs_in(folder)
     for e in got.envs {
-        let text = pairs_text(e.vars)
+        let (text, private, _) = texts_of(e.vars)
         // The same environment again, from another export.
-        if read_text(std.path.join(folder, "${file_name(e.name)}.env")) is .Some(there) && there == text { continue }
+        let there = "${file_name(e.name)}.env"
+        if read_text(std.path.join(folder, there)) == .Some(text) && (read_text(std.path.join(folder, private_for(there))) ?? "") == private { continue }
         let name = free_env(envs, e.name, "")
-        if (try replace_file(std.path.join(folder, "$name.env"), text)) is .Err(_) { notes.push("$name: this environment couldn't be saved") } else { envs.push(name) }
+        if !keep_vars(folder, "$name.env", e.vars) { notes.push("$name: this environment couldn't be saved") } else { envs.push(name) }
     }
     if got.globals.is_empty() { return (count, notes) }
     // Values for every request go after the ones that are there.
     let path = std.path.join(folder, "$SHARED.env")
     let have = read_text(path) ?? ""
+    let private = private_for(path)
+    let hidden = read_text(private) ?? ""
     let new: Vec<Pair> = []
     for g in got.globals {
         let kept = false
-        for p in pairs_in(have) { if p.name == g.name { kept = true; if p.value != g.value && !g.off { notes.push("{{${g.name}}} already had another value for all requests, which was kept") } } }
+        for p in pairs_in("$hidden\n$have") { if p.name == g.name { let again = kept; kept = true; if p.value != g.value && !g.off && !(again && p.value.is_empty()) { notes.push("{{${g.name}}} already had another value for all requests, which was kept") } } }
         if !kept { new.push(g.clone()) }
     }
     if new.is_empty() { return (count, notes) }
     if !have.is_empty() && !have.ends_with("\n") { have.push("\n") }
-    if (try replace_file(path, "$have${pairs_text(new)}")) is .Err(_) { notes.push("The global variables couldn't be saved") }
+    if !hidden.is_empty() && !hidden.ends_with("\n") { hidden.push("\n") }
+    let (text, more, n) = texts_of(new)
+    if (try replace_file(path, "$have$text")) is .Err(_) || (n > 0 && !keep_private(private, "$hidden$more")) { notes.push("The global variables couldn't be saved") }
     (count, notes)
 }
 

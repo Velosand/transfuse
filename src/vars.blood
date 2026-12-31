@@ -1,6 +1,7 @@
 /// Environments, and the values that `{{names}}` in a request stand for.
 /// `Local.env` in the main folder is an environment. `variables.env` has values for every request in its own folder.
 /// Both have one `name=value` a line. A line that starts with `#` is off.
+/// Secrets from an import are in a private file beside it, see src/secrets.blood.
 namespace transfuse
 
 /// The folder's own values. No environment can have this name.
@@ -68,7 +69,7 @@ priv fn pairs_text(pairs: Vec<Pair>) -> str {
 }
 
 priv fn add_file(path: str, mut to: Map<str, str>) needs { std.sys.Fs } {
-    for p in pairs_in(read_text(path) ?? "") { if !p.value.is_empty() { to.insert(p.name.clone(), p.value.clone()) } }
+    for one in [private_for(path), path.clone()] { for p in pairs_in(read_text(one) ?? "") { if !p.value.is_empty() { to.insert(p.name.clone(), p.value.clone()) } } }
 }
 
 /// The values for the request `name`. The closest one wins: folders inside a collection,

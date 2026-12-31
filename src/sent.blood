@@ -54,7 +54,9 @@ priv fn hide_target(line: str) -> str {
 }
 
 /// The kind of a sign-in and the names of cookies stay, because they help to find a mistake.
-priv fn hide_value(name: str, value: str) -> str {
+priv fn hide_value(name: str, value: str) -> str { let t = Tuck {}; swap_value(name, value, mut t) }
+
+priv fn swap_value(name: str, value: str, mut t: Tuck) -> str {
     if !is_secret(name) { return value.clone() }
     if same_name(name, "cookie") {
         let out: Vec<str> = []
@@ -67,9 +69,9 @@ priv fn hide_value(name: str, value: str) -> str {
     let gap = value.find(" ") ?? value.len()
     let kind = low(value[0..gap])
     for known in ["basic", "bearer", "digest", "ntlm", "negotiate", "token", "aws4-hmac-sha256"] {
-        if kind == known { return if gap < value.len() { "${value[0..gap]} ${veil(value[gap + 1..value.len()])}" } else { value.clone() } }
+        if kind == known { return if gap < value.len() { "${value[0..gap]} ${t.put(name, value[gap + 1..value.len()].clone(), false)}" } else { value.clone() } }
     }
-    veil(value)
+    t.put(name, value, false)
 }
 
 /// A name in braces was never filled in, so it is the mistake and not a secret.
@@ -101,17 +103,21 @@ priv fn is_password(name: str) -> bool {
     false
 }
 
-priv fn hide_form(body: str) -> str {
+priv fn hide_form(body: str) -> str { let t = Tuck {}; swap_form(body, mut t) }
+
+priv fn swap_form(body: str, mut t: Tuck) -> str {
     let out: Vec<str> = []
     for part in body.split("&") {
         let eq = part.find("=") ?? part.len()
-        out.push(if eq < part.len() && is_password(part[0..eq]) { "${part[0..eq]}=${veil(part[eq + 1..part.len()])}" } else { part.clone() })
+        out.push(if eq < part.len() && is_password(part[0..eq]) { "${part[0..eq]}=${t.put(part[0..eq].clone(), part[eq + 1..part.len()].clone(), true)}" } else { part.clone() })
     }
     std.text.join(out, "&")
 }
 
 /// Leaves everything else as it is, also in JSON with a mistake in it.
-priv fn hide_json(body: str) -> str {
+priv fn hide_json(body: str) -> str { let t = Tuck {}; swap_json(body, mut t) }
+
+priv fn swap_json(body: str, mut t: Tuck) -> str {
     let out = ""
     let n = body.len()
     let (from_, i) = (0u64, 0u64)
@@ -131,7 +137,7 @@ priv fn hide_json(body: str) -> str {
         let value = body[i..stop]
         if value == "null" || value == "true" || value == "false" { i = stop; continue }
         out.push(body[from_..i])
-        out.push(if b == 34 { "\"${veil(body[i + 1..std.num.max(stop, i + 2) - 1])}\"" } else { veil(value) })
+        out.push(if b == 34 { "\"${t.put(name, body[i + 1..std.num.max(stop, i + 2) - 1].clone(), false)}\"" } else { t.put(name, value.clone(), false) })
         from_ = stop
         i = stop
     }

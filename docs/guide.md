@@ -166,7 +166,7 @@ The app shows the requests in that folder from then on. AI tools and `transfuse 
 
 - **Your requests don't move.** They stay in the old folder. To take them along, copy the files yourself.
 - **Your settings go along**, unless the folder has settings of its own.
-- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.certs`, `/.headers`, `/.deleted`, `.sign-in`.
+- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. An import adds them to the `.gitignore` in the folder. If you haven't imported anything, add these lines yourself: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.certs`, `/.headers`, `/.deleted`, `/Before restoring*.zip`, `.sign-in`, `.*.secrets*`.
 - **Going back:** click Use ~/Transfuse.
 
 The folder has to be one for requests, so the app refuses your whole home folder.
@@ -437,7 +437,8 @@ FAIL  404  GET  Shop/2 List  41 ms
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
 - **gRPC:** it makes your saved [gRPC](#grpc) calls too, and shows their gRPC status, such as `ok    0 OK  gRPC  Shop/Get`. If a call gets many messages, it stops after 30 seconds or about 100 KB, and what came by then is the reply.
 - **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
-- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.certs`, `.history`, `.deleted`, `.sign-in` and any `.env` file with secrets to `.gitignore`.
+- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.certs`, `.history`, `.deleted`, `.sign-in`, `.*.secrets*` and any `.env` file with secrets to `.gitignore`. An import adds all of them except the `.env` files.
+- **Imported secrets in CI:** the [private files](#passwords-and-tokens-in-an-import) aren't in the repository. Write their values to an environment for the job, with the same names, such as `imported_token`.
 - **Mock server:** `transfuse mock Shop` answers on port 4010, or on the next free one, until you press Ctrl-C. `--port 5000` chooses another. It prints a line for each request, and reads your files again when they change.
 - It never looks for updates and doesn't add to the history.
 
@@ -654,7 +655,7 @@ A folder can have values of its own, and so can all requests together. Choose wh
 
 In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
 
-Environments are `.env` files in `~/Transfuse`, and the values of a folder are in its `variables.env`. A line that starts with `#` is off.
+Environments are `.env` files in `~/Transfuse`, and the values of a folder are in its `variables.env`. A line that starts with `#` is off. Secrets from an import are in a [private file](#passwords-and-tokens-in-an-import) beside it.
 
 ## Sign-ins
 
@@ -738,12 +739,30 @@ The first example of each request comes across, for a [mock server](#mock-server
 
 Scripts, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
 
+### Passwords and tokens in an import
+
+An import from Postman or Bruno moves passwords and tokens out of the files that you may share with git:
+
+- **Typed into a request:** the request gets a name such as `{{imported_token}}` in place of the token, and sends the same as before.
+- **In a variable or an environment:** the name stays in the `.env` file without its value, so others see what to fill in.
+
+The values go to private files beside the `.env` files, such as `Shop/.variables.secrets` and `.Local.secrets`. The import also adds these files to the `.gitignore` in the folder with your requests, and keeps the lines that are there.
+
+To see or change them, open Variables and choose the one that says private, such as "Shop folder, private". A value that you type in the open file wins over the private one.
+
+- **Look before you commit.** Transfuse knows a secret by its place, such as a sign-in, or by its name, such as `api_key`. It can't find one in the middle of a text or in XML. Secrets in example replies stay in the file, and the app tells you which requests have one.
+- **Only an import does this.** A token that you type into a request later is kept in that request. To keep it out, type it in a private file and use its name.
+- **Requests you imported before** stay as they are.
+- **A request that you move to another collection** can't use the private values of the old one. Copy them to the new one.
+- **A folder inside that is a git repository of its own** needs its own `.gitignore`. Add `.*.secrets*` and `.sign-in` to it.
+- **A teammate who clones the repository** doesn't get the values. They can type them in the `.env` file of an environment that isn't in git.
+
 ## Import from Bruno
 
 1. In Transfuse, click Import and open your collection's folder.
 2. Pick `opencollection.yml`. In an older collection, pick `bruno.json`. A single YAML file exported from Bruno works too.
 
-Folders, inherited headers and sign-ins, variables and environments come across. That includes Digest, NTLM, AWS and OAuth 2.0. Secrets don't, because Bruno keeps them outside the collection.
+Folders, inherited headers and sign-ins, variables and environments come across. That includes Digest, NTLM, AWS and OAuth 2.0. Secrets don't, because Bruno keeps them outside the collection. Passwords and tokens that were typed into the collection go to [private files](#passwords-and-tokens-in-an-import).
 
 Forms with files come across, and you choose each file again under Body.
 
@@ -818,7 +837,7 @@ The code of both sides is in [src/update.blood](../src/update.blood) and [update
 ## Good to know
 
 - **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them. You can turn off that report by itself.
-- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies), the password of a [proxy](#proxy) and the passphrase of a [client certificate](#client-certificates).
+- Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are the [private values](#passwords-and-tokens-in-an-import) of an import, [cookies](#cookies), the password of a [proxy](#proxy) and the passphrase of a [client certificate](#client-certificates).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
 - Redirects are followed for GET, HEAD and POST, unless you [turn that off](#certificates-and-redirects-of-one-request). Other methods show the redirect, and so do hosts with a client certificate.

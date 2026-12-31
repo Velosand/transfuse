@@ -54,7 +54,7 @@ priv fn sort_out(root: std.json.Value, mut out: Backup) {
 }
 
 priv fn value_of(v: std.json.Value) -> Pair {
-    Pair { name: text_of(v, "key"), value: text_of(v, "value"), off: !(member(v, "enabled").as_bool() ?? true) }
+    Pair { name: text_of(v, "key"), value: text_of(v, "value"), off: !(member(v, "enabled").as_bool() ?? true), secret: text_of(v, "type") == "secret" }
 }
 
 /// Turns every collection into requests. `taken` has the folders that are there already.

@@ -327,6 +327,8 @@ pub struct App {
     env: str = ""
     /// The values that the Variables tab shows: their file, their text and the name of the environment.
     vars_at: str = ""
+    /// The private files with values that belong to what is open.
+    private_vars: Vec<str> = []
     vars: transfuse.Code = transfuse.Code { lang: "vars" }
     env_name: str = ""
     vars_dirty: bool = false
@@ -743,6 +745,16 @@ fn App.unfold(mut s: App, name: str) {
 /// The files with values that can be edited now, the closest first, and what to call them.
 pub fn App.scopes(s: App) -> Vec<(str, str)> {
     let out: Vec<(str, str)> = []
+    for (path, label) in s.open_scopes() {
+        out.push((path.clone(), label.clone()))
+        let private = transfuse.private_for(path)
+        if s.private_vars.contains(private) { out.push((private, "$label, private")) }
+    }
+    out
+}
+
+priv fn App.open_scopes(s: App) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
     if !s.env.is_empty() { out.push(("${s.env}.env", "${s.env} environment")) }
     let dirs = transfuse.folders_of(transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
     for dir in dirs { out.push(("$dir/${transfuse.SHARED}.env", "$dir folder")) }
@@ -753,9 +765,20 @@ pub fn App.scopes(s: App) -> Vec<(str, str)> {
 /// Whether the Variables tab shows an environment, and not the values of a folder.
 pub fn App.on_env(s: App) -> bool { !s.env.is_empty() && s.vars_at == "${s.env}.env" }
 
+/// Looks which of the files with values have a private one beside them.
+priv fn App.find_private(mut s: App) needs { std.sys.Fs } {
+    let found: Vec<str> = []
+    for (path, _) in s.open_scopes() {
+        let private = transfuse.private_for(path)
+        if std.sys.Fs.exists(std.path.join(s.folder, private)) catch { _ => false } { found.push(private) }
+    }
+    s.private_vars = found
+}
+
 /// Keeps the Variables tab on a file that belongs to what is open.
 priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
     s.around = transfuse.sign_around(s.folder, transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
+    s.find_private()
     let all = s.scopes()
     for (path, _) in all { if path == s.vars_at { return } }
     s.read_vars(all[0].0)
@@ -764,6 +787,7 @@ priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
 priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
     s.vars = transfuse.Code.of((transfuse.read_text(std.path.join(s.folder, path)) ?? "").replace("\r\n", "\n"), "vars", true)
     s.vars_at = path.clone()
+    s.find_private()
     s.env_name = s.env.clone()
     s.vars_dirty = false
     s.sure_env = false
@@ -774,7 +798,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
     if !s.vars_dirty { return true }
     let path = std.path.join(s.folder, s.vars_at)
     let empty = s.vars.text.trim().is_empty() && !s.on_env()
-    let done: Option<()> = if empty { let _ = try std.sys.Fs.remove(path); .Some(()) } else { try transfuse.replace_file(path, s.vars.text) }
+    let done: Option<()> = if empty { let _ = try std.sys.Fs.remove(path); .Some(()) } else if transfuse.is_private(path) { if transfuse.keep_private(path, s.vars.text) { .Some(()) } else { .None } } else { try transfuse.replace_file(path, s.vars.text) }
     if done is .None {
         s.trouble = "Could not save to ${s.folder}"
         return false
@@ -788,6 +812,8 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
         s.trouble = "Could not rename ${s.env}"
         return false
     }
+    let private = std.path.join(s.folder, transfuse.private_for(s.vars_at))
+    if (std.sys.Fs.exists(private) catch { _ => false }) && (try std.sys.Fs.rename(private, std.path.join(s.folder, transfuse.private_for("$name.env")))) is .Err(_) { s.trouble = "Could not rename the private values of ${s.env}" }
     s.vars_at = "$name.env"
     if s.carry.env == s.env { s.carry.env = name.clone() }
     s.use_env(name)
@@ -1387,6 +1413,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .DeleteEnv => {
             if !s.sure_env { s.sure_env = true; return }
             if (try std.sys.Fs.remove(std.path.join(s.folder, "${s.env}.env"))) is .Err(_) { s.trouble = "Could not delete ${s.env}"; return }
+            let _ = try std.sys.Fs.remove(std.path.join(s.folder, transfuse.private_for("${s.env}.env")))
             s.vars_dirty = false
             s.use_env("")
         }
@@ -2338,12 +2365,12 @@ pub fn App.import_file(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs
     if transfuse.read_openapi(text ?? "") is .Some(d) {
         s.take(transfuse.import_openapi(d, taken), taken.len())
     } else if transfuse.read_backup(bytes ?? []) is .Some(b) {
-        let got = transfuse.import_backup(b, taken)
+        let got = transfuse.tuck(s.folder, transfuse.import_backup(b, taken))
         let dir = if got.roots.len() > taken.len() { got.roots[taken.len()].clone() } else { "" }
         s.take(got, taken.len())
         if transfuse.offer_in(b, dir) is .Some(o) { s.sharing = .Some(Sharing { dir, with: transfuse.no_ticks(), found: o.found.clone(), offer: .Some(o) }) }
     } else if transfuse.read_bruno(path, text ?? "") is .Some(b) {
-        s.take(transfuse.import_bruno(b, taken), taken.len())
+        s.take(transfuse.tuck(s.folder, transfuse.import_bruno(b, taken)), taken.len())
     } else {
         s.imported = true
         s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection or an OpenAPI file.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.\n\nOpenAPI or Swagger: pick the .yaml or .json file. If you did, the\napp couldn't read it. Check it for mistakes.", "", false)
@@ -2371,6 +2398,8 @@ priv fn App.take(mut s: App, got: transfuse.Imported, first: u64) needs { std.sy
         report.push(if s.env.is_empty() { "Choose one at the top right.\n" } else { "${s.env} is in use. You can switch at the top right.\n" })
     }
     if report.is_empty() { report = "There was nothing new to import.\n" }
+    let secrets = transfuse.secrets_in(got)
+    if secrets > 0 { report.push("Moved $secrets ${if secrets == 1 { "password or token" } else { "passwords and tokens" }} to private files, which git ignores.\nTo see them, open Variables and choose the one that says private.\n") }
     if !notes.is_empty() { report.push("\nTo check:\n") }
     for line in notes { report.push("- $line\n") }
     // The file on show can have new values.

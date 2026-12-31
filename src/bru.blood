@@ -4,7 +4,7 @@ namespace transfuse
 /// `name { ... }`, with the lines in between. `name: value` has the value as its only line.
 priv struct Block { name: str, lines: Vec<str> }
 
-pub struct Pair { name: str, value: str, off: bool = false }
+pub struct Pair { name: str, value: str, off: bool = false, secret: bool = false }
 
 priv fn blocks_of(text: str) -> Option<Vec<Block>> {
     let out: Vec<Block> = []
