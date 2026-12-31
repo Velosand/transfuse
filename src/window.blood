@@ -1,11 +1,13 @@
-/// What Blood's ui package doesn't do for a Mac window. Only `light` and `console` do something on Windows, and nothing does on Linux.
+/// What Blood's ui package doesn't do for a Mac window. Only `fit`, `inside`, `light` and `console` do something on Windows, and nothing does on Linux.
 namespace transfuse.app
 
 extern service MacWindow {
     /// What a double-click on the top of a window does.
     fn zoom() = "transfuse_window_zoom"
-    /// Makes the size that a window will open with fit the screen. Windows and Linux do that themselves.
-    fn fit(mut w: f32, mut h: f32) = "transfuse_window_fit"
+    /// Makes the size that a window will open with fit the screen. On Windows, the zoom then makes it larger. Linux does this itself.
+    fn fit(mut w: f32, mut h: f32, zoom: f32) = "transfuse_window_fit"
+    /// Brings all of the window back onto the screen after the zoom made it larger, on Windows.
+    fn inside() = "transfuse_window_inside"
     /// The size to open the window with next time. A Mac doesn't count the zoom in it, the others do, so they keep what is given.
     /// Says whether it is worth keeping: a full screen isn't.
     fn size(mut w: f32, mut h: f32) -> bool = "transfuse_window_size"

@@ -56,6 +56,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
+- **0.28.1:** On Windows, a large window stays on the screen when the zoom is above 100%. Before, its right and bottom edges could be outside, after the app opened or the zoom changed.
 - **0.27.1:** On Windows, the folder with your requests is shown with backslashes only, such as `C:\Users\you\Transfuse`, in Settings and in messages. Before, it was `C:\Users\you/Transfuse`.
 - **0.26.1:** Text in the address and in every other one-line field can be selected with the mouse or the trackpad. Drag over it, double-click a word, or click three times for all of it. Before, a click only moved the cursor, so you needed Shift and the arrow keys.
 - **0.26.1:** On a Mac with a Cyrillic, Greek or other keyboard layout without Latin letters, Command-C, Command-V and the other shortcuts work. Before, they did nothing until you switched to a Latin layout.

@@ -2802,7 +2802,7 @@ pub fn main() -> u8 {
         let front = false
         let _ = see_system(mut s, true, mut front, mut theme)
         let (open_w, open_h) = (s.layout.w, s.layout.h)
-        MacWindow.fit(mut open_w, mut open_h)
+        MacWindow.fit(mut open_w, mut open_h, s.zoom())
         let first = true
         let mouse = FieldMouse {}
         let zoom: u64 = 100
@@ -2848,6 +2848,7 @@ pub fn main() -> u8 {
             if s.choices.zoom != zoom {
                 zoom = s.choices.zoom
                 let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.set_ui_scale(zoom * 10) })
+                MacWindow.inside()
                 r.invalidate(ui.app.MAIN)
             }
             if first { MacWindow.start() }

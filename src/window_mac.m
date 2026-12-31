@@ -35,7 +35,10 @@ void transfuse_window_zoom(void) {
     else [window() performZoom:nil];
 }
 
-void transfuse_window_fit(float *w, float *h) {
+void transfuse_window_inside(void) {}
+
+// The zoom doesn't change the size of a Mac window.
+void transfuse_window_fit(float *w, float *h, float zoom) {
     NSSize room = NSScreen.mainScreen.visibleFrame.size;
     if (room.width < 1 || room.height < 1) return;
     *w = fminf(*w, room.width), *h = fminf(*h, room.height);

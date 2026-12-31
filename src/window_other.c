@@ -4,7 +4,6 @@
 
 void transfuse_window_zoom(void) {}
 void transfuse_window_start(void) {}
-void transfuse_window_fit(float *w, float *h) {}
 bool transfuse_window_size(float *w, float *h) { return true; }
 void transfuse_window_keys(unsigned ch, bool shift) {}
 bool transfuse_window_pick(int kind, const unsigned char *title, size_t title_n, const unsigned char *name, size_t name_n) { return false; }
@@ -20,6 +19,43 @@ long long transfuse_keys_inflate(const unsigned char *from, size_t n, unsigned c
 #include <string.h>
 #include <windows.h>
 #pragma comment(lib, "advapi32")
+
+// The part of the screen without the taskbar. The window opens on the screen of the window in front.
+static bool room_at(HWND w, RECT *room) {
+    MONITORINFO on = { .cbSize = sizeof on };
+    if (!GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY), &on)) return false;
+    *room = on.rcWork;
+    return true;
+}
+
+// The window opens without the zoom, which then makes it larger. So this leaves room for that, and for the frame.
+void transfuse_window_fit(float *w, float *h, float zoom) {
+    RECT room, frame = { 0 };
+    UINT dpi = GetDpiForSystem();
+    if (!room_at(GetForegroundWindow(), &room) || !AdjustWindowRectExForDpi(&frame, WS_OVERLAPPEDWINDOW, FALSE, 0, dpi)) return;
+    float scale = zoom * (float)dpi / 96;
+    int most_w = (int)((float)((room.right - room.left) - (frame.right - frame.left)) / scale);
+    int most_h = (int)((float)((room.bottom - room.top) - (frame.bottom - frame.top)) / scale);
+    if (*w > (float)most_w) *w = (float)most_w;
+    if (*h > (float)most_h) *h = (float)most_h;
+}
+
+static BOOL CALLBACK own_window(HWND w, LPARAM found) {
+    if (!IsWindowVisible(w) || (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return TRUE;
+    *(HWND *)found = w;
+    return FALSE;
+}
+
+void transfuse_window_inside(void) {
+    HWND w = NULL;
+    RECT at, room;
+    EnumThreadWindows(GetCurrentThreadId(), own_window, (LPARAM)&w);
+    if (!w || IsIconic(w) || IsZoomed(w) || !GetWindowRect(w, &at) || !room_at(w, &room)) return;
+    int width = min(at.right - at.left, room.right - room.left), height = min(at.bottom - at.top, room.bottom - room.top);
+    int x = max(room.left, min(at.left, room.right - width)), y = max(room.top, min(at.top, room.bottom - height));
+    if (x == at.left && y == at.top && width == at.right - at.left && height == at.bottom - at.top) return;
+    SetWindowPos(w, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+}
 
 // Blood's ui package wakes the app when this changes.
 bool transfuse_window_light(void) {
@@ -167,6 +203,8 @@ long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const un
     return size;
 }
 #else
+void transfuse_window_fit(float *w, float *h, float zoom) {}
+void transfuse_window_inside(void) {}
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
 void transfuse_keys_clear(void) {}
 
