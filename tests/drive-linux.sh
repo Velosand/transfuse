@@ -167,7 +167,7 @@ sleep .4; shot run
 click 900 294; shot run-open; click 700 66; key Return; sleep .5   # Opens one from the list and sends it
 
 pick "$here/bruno/opencollection.yml" bruno Ward/Ping.http
-wait_for grep -q 'token=abc' "$box/Local.env" && grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" || fail 'importing from Bruno'
+wait_for grep -q 'token=abc' "$box/.Local.secrets" && ! grep -q abc "$box/Local.env" && grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" || fail 'importing from Bruno'
 click 100 222; click 700 66; key Return; sent 'GET /ping'   # Ping, in the Ward folder
 shot bruno-sent
 expect '/ping' 'Bearer abc' || fail 'filling in the environment'
@@ -177,7 +177,7 @@ wait_for grep -q '"abc"' "$HOME/ping.json" || fail 'saving a file to share'
 [ "$(stat -c %a "$HOME/ping.json")" = 600 ] || fail 'keeping a shared file private'
 sleep .3; shot share-saved; key Escape   # It stays open, to say where the file went
 pick "$HOME/ping.json" shared Ping/Ping.http
-wait_for grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
+wait_for grep -q 'token=abc' "$box/Ping/.variables.secrets" && ! grep -q abc "$box/Ping/variables.env" || fail 'importing a shared file'
 sleep .3; shot shared-offer; click 302 411; sleep .3; shot shared-ticked; click 867 301; sleep .4; shot shared-added
 wait_for grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click 1090 26; shot envs; click 1090 121   # The Prod environment

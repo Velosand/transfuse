@@ -140,7 +140,7 @@ click 187 56; sleep 3; key $ESCAPE; sleep 1.5; shot cancelled   # Closing the di
 pick "$here/collection.json" import
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'
 pick "$here/bruno/opencollection.yml" bruno pasted
-grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" && grep -q 'token=abc' "$box/Local.env" || fail 'importing from Bruno'
+grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" && grep -q 'token=abc' "$box/.Local.secrets" && ! grep -q abc "$box/Local.env" || fail 'importing from Bruno'
 click 100 250; click 700 66; key $RETURN; sleep 2   # Ping, in the Ward folder
 shot bruno-sent
 got=$(reply)
@@ -155,7 +155,7 @@ ping="$home/shared/Ping.postman_collection.json"
 grep -q '"abc"' "$ping" || fail 'saving a file to share'
 key $ESCAPE   # The pop-up stays open, to say where the file went. The window has to have the keyboard again.
 pick "$ping" shared
-grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
+grep -q 'token=abc' "$box/Ping/.variables.secrets" && ! grep -q abc "$box/Ping/variables.env" || fail 'importing a shared file'
 middle -288 41; shot shared-ticked; middle 277 -69; sleep 1; shot shared-added
 grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click $((width - 90)) 26; shot envs; click $((width - 90)) 121; sleep .5   # The Prod environment

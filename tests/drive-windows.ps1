@@ -218,7 +218,7 @@ Click 800 268; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
 
 Import bruno\opencollection.yml bruno Ward\Ping.http
 if (!(Test-Path "$box\Ward\Ping.http")) { Fail 'importing from Bruno' }
-if (!(Get-Content -Raw "$box\Ward\Ping.http").Contains('GET {{host}}/ping') -or !(Get-Content -Raw "$box\Local.env").Contains('token=abc')) { Fail 'keeping the environment' }
+if (!(Get-Content -Raw "$box\Ward\Ping.http").Contains('GET {{host}}/ping') -or !(Get-Content -Raw "$box\.Local.secrets").Contains('token=abc') -or (Get-Content -Raw "$box\Local.env").Contains('abc')) { Fail 'keeping the environment' }
 Click 100 222; Click 600 66; Keys '{ENTER}'; Sent 'GET /ping'   # Ping, in the Ward folder
 Shot bruno-sent
 if (!(Expect '/ping' 'Bearer abc')) { Fail 'filling in the environment' }
@@ -227,7 +227,7 @@ Click 734 182; Pick "$HOME\ping.json" share
 if (!(WaitFor { (Test-Path "$HOME\ping.json") -and (Get-Content -Raw "$HOME\ping.json").Contains('"abc"') })) { Fail 'saving a file to share' }
 Front; Start-Sleep -Milliseconds 300; Shot share-saved; Keys '{ESC}'   # It stays open, to say where the file went
 Click 190 28; Pick "$HOME\ping.json" shared
-if (!(WaitFor { (Test-Path "$box\Ping\variables.env") -and (Get-Content -Raw "$box\Ping\variables.env").Contains('token=abc') })) { Fail 'importing a shared file' }
+if (!(WaitFor { (Test-Path "$box\Ping\.variables.secrets") -and (Get-Content -Raw "$box\Ping\.variables.secrets").Contains('token=abc') }) -or (Get-Content -Raw "$box\Ping\variables.env").Contains('abc')) { Fail 'importing a shared file' }
 Start-Sleep -Milliseconds 500; Shot shared-offer; Click 216 375; Start-Sleep -Milliseconds 300; Shot shared-ticked; Click 780 278
 if (!(WaitFor { (Get-Content -Raw "$box\.history").Contains('Ping/Ping') })) { Fail 'adding the history from a shared file' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
