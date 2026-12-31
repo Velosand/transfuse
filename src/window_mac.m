@@ -35,6 +35,20 @@ void transfuse_window_zoom(void) {
     else [window() performZoom:nil];
 }
 
+void transfuse_window_fit(float *w, float *h) {
+    NSSize room = NSScreen.mainScreen.visibleFrame.size;
+    if (room.width < 1 || room.height < 1) return;
+    *w = fminf(*w, room.width), *h = fminf(*h, room.height);
+}
+
+bool transfuse_window_size(float *w, float *h) {
+    NSWindow *now = window();
+    if (!now || now.styleMask & NSWindowStyleMaskFullScreen) return false;
+    NSSize size = [now contentRectForFrameRect:now.frame].size;
+    *w = size.width, *h = size.height;
+    return true;
+}
+
 // The window keeps presses in its title bar to itself, so that it can be dragged. This only looks at them.
 static void look(NSEvent *e) {
     NSWindow *w = e.window;

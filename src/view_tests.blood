@@ -180,6 +180,29 @@ test "the lines between the parts of the window can be moved" {
     }
 }
 
+test "the size of the window is kept once it stays the same" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        // The size it opens with isn't a choice.
+        r.s.note_size(1180.0, 700.0, 1000)
+        r.s.note_size(1180.0, 700.0, 9000)
+        assert transfuse.layout_in("/box") == transfuse.Layout {}
+
+        r.s.note_size(1300.0, 800.0, 9100)
+        r.s.note_size(1400.0, 900.0, 9400)
+        r.s.note_size(1400.0, 900.0, 9800)
+        assert transfuse.layout_in("/box") == transfuse.Layout {}
+        r.s.note_size(1400.0, 900.0, 9900)
+        assert transfuse.layout_in("/box") == transfuse.Layout { w: 1400.0, h: 900.0 }
+
+        // Closing the app doesn't wait, and a closed window has no size.
+        r.s.note_size(1000.0, 600.0, 10_000)
+        r.s.note_size(0.0, 0.0, 10_001)
+        r.s.keep_size()
+        assert App.start("/box").layout == transfuse.Layout { w: 1000.0, h: 600.0 }
+    }
+}
+
 test "an import brings its environments, and one of them is used" {
     provide { transfuse.Keys, std.sys.MemFs } {
         transfuse.old_shop()?

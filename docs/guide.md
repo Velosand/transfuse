@@ -223,6 +223,7 @@ To restore one, click Restore, pick the file and click Restore again.
 
 - To make the list wider or narrower, drag the line to its right.
 - To give the request or the reply more room, drag the line between them.
+- To change the size of the window, drag its edges.
 
 Each part has a smallest size. The app remembers the sizes in `~/Transfuse/.layout`. To go back to the first ones, close the app and delete that file.
 

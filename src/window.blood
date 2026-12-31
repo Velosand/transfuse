@@ -4,6 +4,11 @@ namespace transfuse.app
 extern service MacWindow {
     /// What a double-click on the top of a window does.
     fn zoom() = "transfuse_window_zoom"
+    /// Makes the size that a window will open with fit the screen. Windows and Linux do that themselves.
+    fn fit(mut w: f32, mut h: f32) = "transfuse_window_fit"
+    /// The size to open the window with next time. A Mac doesn't count the zoom in it, the others do, so they keep what is given.
+    /// Says whether it is worth keeping: a full screen isn't.
+    fn size(mut w: f32, mut h: f32) -> bool = "transfuse_window_size"
     /// Adds Settings to the menu bar, and starts to look for double-clicks.
     fn start() = "transfuse_window_start"
     /// Whether there was a double-click since the last time, where, and how wide the window is.

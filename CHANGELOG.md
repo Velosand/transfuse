@@ -6,6 +6,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- **0.27.0:** The app remembers the size of the window and opens with it the next time. Before, it opened with the same size every time.
 - **0.26.0:** XML and HTML replies are laid out, with each element on its own line, and have colours for tags, attributes and comments. Raw still shows the text as it came, and Save keeps the exact bytes. The setting Lay out JSON is now called Lay out replies. Before, such a reply was plain text, often all on one line.
 - **0.25.0:** Requests can be duplicated. Click More at the top and choose Duplicate, or press Command-D, or Ctrl-D on Windows and Linux. Before, you had to make a new request and copy each part into it.
 - **0.25.0:** New shortcuts. Command-L goes to the address, Command-K to Search, and Command-J and Command-Shift-J to the next and the previous request. Return in Search opens the first request it finds. If you gave these keys to something else, that stays. Before, all of this needed the mouse.

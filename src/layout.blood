@@ -1,11 +1,15 @@
-/// How the window is divided. The choice is two numbers in a file beside the saved requests.
+/// How large the window is and how it is divided. The choice is four numbers in a file beside the saved requests.
 namespace transfuse
 
 priv const LAYOUT: str = ".layout"
 
-/// How wide the list is, and how much of the rest the request takes.
+/// How wide the list is, how much of the rest the request takes, and the size that the window opens with.
 @derive(Copy, Eq)
-pub struct Layout { side: f32 = 232.0, split: f32 = 0.42 }
+pub struct Layout { side: f32 = 232.0, split: f32 = 0.42, w: f32 = 1180.0, h: f32 = 740.0 }
+
+/// The smallest window.
+pub const WINDOW_W: f32 = 820.0
+pub const WINDOW_H: f32 = 460.0
 
 priv const SIDE_MIN: f32 = 210.0
 priv const SIDE_MAX: f32 = 480.0
@@ -41,16 +45,23 @@ pub fn Layout.ask_to(l: Layout, x: f32, w: f32) -> Layout {
 
 pub fn layout_in(folder: str) -> Layout needs { std.sys.Fs } {
     let words = (read_text(std.path.join(folder, LAYOUT)) ?? "").trim().split(" ")
-    if words.len() != 2 { return Layout {} }
+    // Older versions wrote only the first two.
+    if words.len() != 2 && words.len() != 4 { return Layout {} }
     let side: Option<u64> = try std.num.parse_u64(words[0])
     let split: Option<u64> = try std.num.parse_u64(words[1])
     let (Some(side), Some(split)) = (side, split) else { return Layout {} }
     if side > 10_000 || split > 1000 { return Layout {} }
-    Layout { side: side.to_f32(), split: split.to_f32() / 1000.0 }
+    let l = Layout { side: side.to_f32(), split: split.to_f32() / 1000.0 }
+    if words.len() == 2 { return l }
+    let w: Option<u64> = try std.num.parse_u64(words[2])
+    let h: Option<u64> = try std.num.parse_u64(words[3])
+    let (Some(w), Some(h)) = (w, h) else { return l }
+    if w > 10_000 || h > 10_000 { return l }
+    Layout { w: std.num.max(w.to_f32(), WINDOW_W), h: std.num.max(h.to_f32(), WINDOW_H), ..l }
 }
 
 /// Says whether that worked.
 pub fn keep_layout(folder: str, l: Layout) -> bool needs { std.sys.Fs } {
-    let done: Option<()> = try replace_file(std.path.join(folder, LAYOUT), "${l.side.to_u64()} ${std.f32.round(l.split * 1000.0).to_u64()}\n")
+    let done: Option<()> = try replace_file(std.path.join(folder, LAYOUT), "${l.side.to_u64()} ${std.f32.round(l.split * 1000.0).to_u64()} ${std.f32.round(l.w).to_u64()} ${std.f32.round(l.h).to_u64()}\n")
     done is .Some(_)
 }
