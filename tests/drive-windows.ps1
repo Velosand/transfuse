@@ -14,6 +14,7 @@ public static class Win {
     public struct R { public int X, Y, X2, Y2; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out R r);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int width, int height, bool paint);
+    public static R Rect(IntPtr w) { R r; GetWindowRect(w, out r); return r; }
     public static string Size(IntPtr w) { R r; GetWindowRect(w, out r); return (r.X2 - r.X) + " x " + (r.Y2 - r.Y); }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
@@ -299,4 +300,32 @@ Write-Host "Window: $first, then $sized, and opened again $again. Kept: $(Get-Co
 if ($first -eq $sized -or $sized -ne $again) { Fail 'remembering the size of the window' }
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing the last time' }
+
+# With a zoom, all of the window is on the screen: one that fits, and one that was kept on a larger screen.
+$outside = @()
+function OnScreen($what) {
+    $r = [Win]::Rect($p.MainWindowHandle); $a = [Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+    $ok = $r.X -ge $a.Left -and $r.Y -ge $a.Top -and $r.X2 -le $a.Right -and $r.Y2 -le $a.Bottom
+    Write-Host "Zoom, ${what}: $($r.X) $($r.Y) to $($r.X2) $($r.Y2) on $($a.Right) x $($a.Bottom), on the screen: $ok"
+    if (!$ok) { $script:outside += $what }
+}
+foreach ($kept in '880 560', '1500 900') {
+    Set-Content "$desk\.layout" "232 420 $kept"; Set-Content "$desk\.view" 'zoom 110'
+    OpenAgain
+    OnScreen "opened at $kept"
+    Shot "zoom-$($kept.Split(' ')[0])"
+    Keys '%{F4}'
+    if (!(WaitFor { $p.HasExited })) { Fail 'closing with a zoom' }
+    $now = "$(Get-Content "$desk\.layout")"
+    if ($now -ne "232 420 $kept") { Fail "leaving the kept size alone, it is $now" }
+}
+Set-Content "$desk\.layout" '232 420 880 560'; Set-Content "$desk\.view" 'zoom 100'
+OpenAgain
+$before = [Win]::Size($p.MainWindowHandle)
+Keys '^='; Start-Sleep 1
+if ($before -eq [Win]::Size($p.MainWindowHandle)) { Fail 'changing the zoom with the keyboard' }
+OnScreen 'changed while it is open'
+Keys '%{F4}'
+if (!(WaitFor { $p.HasExited })) { Fail 'closing after a zoom' }
+if ($outside) { Fail "keeping the window on the screen: $($outside -join ', ')" }
 'RESULT everything worked'
