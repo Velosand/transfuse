@@ -2399,7 +2399,7 @@ priv fn App.take(mut s: App, got: transfuse.Imported, first: u64) needs { std.sy
     }
     if report.is_empty() { report = "There was nothing new to import.\n" }
     let secrets = transfuse.secrets_in(got)
-    if secrets > 0 { report.push("Moved $secrets ${if secrets == 1 { "password or token" } else { "passwords and tokens" }} to private files, which git ignores.\nTo see them, open Variables and choose the one that says private.\n") }
+    if secrets > 0 { report.push("Moved $secrets ${if secrets == 1 { "password or token" } else { "passwords and tokens" }} to ${if secrets == 1 { "a private file" } else { "private files" }}.\nGit ignores private files. To see them, open\nVariables and choose the one that says private.\n") }
     if !notes.is_empty() { report.push("\nTo check:\n") }
     for line in notes { report.push("- $line\n") }
     // The file on show can have new values.

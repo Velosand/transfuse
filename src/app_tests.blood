@@ -172,7 +172,7 @@ test "secrets of an import are in private files that the Variables tab shows" {
         std.sys.Fs.write("/env.json", std.bytes.of_str(r#"{"name": "Local", "values": [{"key": "token", "value": "e1"}]}"#))?
         let s = App.start("/box")
         s.import_file("/shop.json")
-        assert s.reply.text == "Imported 1 request into the Shop folder.\nMoved 1 password or token to private files, which git ignores.\nTo see them, open Variables and choose the one that says private.\n"
+        assert s.reply.text == "Imported 1 request into the Shop folder.\nMoved 1 password or token to a private file.\nGit ignores private files. To see them, open\nVariables and choose the one that says private.\n"
         s.import_file("/env.json")
         assert s.env == "Local" && s.vars.text == "token=\n"
         tell(mut s, .Open(0))
