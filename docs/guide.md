@@ -762,7 +762,7 @@ The app's own code is Blood. It relies on three things that are not:
 
 You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
 
-For an app as small as the released one, also put LLVM's linker in `.toolchain/bin/`, as `ld64.lld`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without the linker the app works the same and is about 0.4 MB larger.
+For an app as small as the released one, run [tools/toolchain.sh](../tools/toolchain.sh) on a Mac with Apple silicon. It downloads 1.5 GB and puts LLVM's Clang and linker in `.toolchain/`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without that linker the app works the same and is about 0.4 MB larger.
 
 On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text), and [tools/patch-text.py](../tools/patch-text.py) puts them in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
 
@@ -790,3 +790,13 @@ TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.
 
 To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs` and `tools/pack-linux.sh`. For Linux, `tools/wgpu.sh` builds the graphics library with only what the app uses.
+
+## Make a release
+
+1. Change the version in `package.blood`, `src/mcp.blood`, `src/net.blood`, `src/update.blood` and `tools/bundle.sh`. In `src/update_tests.blood`, use the version after it.
+2. In `CHANGELOG.md`, start each new entry with the version, such as `**0.24.0:**`.
+3. Push this to `main`. Then push the tag: `git tag v0.24.0 && git push origin v0.24.0`.
+4. Wait for the [Release workflow](../.github/workflows/release.yml). It stops if a version is wrong, or if a test fails on Linux, Windows or Apple silicon. Look at the pictures it keeps.
+5. Open the draft on the Releases page, edit its text, and publish it.
+
+Nobody sees the release before step 5. If a job fails by chance, choose Re-run failed jobs. To try the workflow without a draft, run it by hand on GitHub. The text about the downloads is in [tools/release.md](../tools/release.md).
