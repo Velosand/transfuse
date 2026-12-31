@@ -14,6 +14,8 @@ public static class Win {
     public struct R { public int X, Y, X2, Y2; }
     [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out R r);
     [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int width, int height, bool paint);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr w, int how);
+    [DllImport("user32.dll")] public static extern bool IsZoomed(IntPtr w);
     public static R Rect(IntPtr w) { R r; GetWindowRect(w, out r); return r; }
     public static string Size(IntPtr w) { R r; GetWindowRect(w, out r); return (r.X2 - r.X) + " x " + (r.Y2 - r.Y); }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
@@ -325,6 +327,39 @@ $before = [Win]::Size($p.MainWindowHandle)
 Keys '^='; Start-Sleep 1
 if ($before -eq [Win]::Size($p.MainWindowHandle)) { Fail 'changing the zoom with the keyboard' }
 OnScreen 'changed while it is open'
+# Whether the red Send button is at the right edge, so what is in the window fits it.
+function SendShows {
+    $x = [Math]::Min([Win]::Rect($p.MainWindowHandle).X2, [Windows.Forms.Screen]::PrimaryScreen.Bounds.Right) - 40
+    $i = New-Object Drawing.Bitmap 1, 160
+    [Drawing.Graphics]::FromImage($i).CopyFromScreen($x, 40, 0, 0, $i.Size)
+    foreach ($y in 0..159) { $c = $i.GetPixel(0, $y); if ($c.R -gt 150 -and $c.G -lt 110 -and $c.B -lt 120) { return $true } }
+    $false
+}
+# A maximised or full screen window stays as it is, and what is in it fits it at each zoom.
+function Stays($what) {
+    $had = [Win]::Rect($p.MainWindowHandle)
+    foreach ($key in '^=', '^=', '^-', '^-', '^-', '^-') {
+        Keys $key; Start-Sleep 1
+        $r = [Win]::Rect($p.MainWindowHandle); $zoom = "$(Get-Content "$desk\.view" | Select-String zoom)"
+        $same = "$($r.X) $($r.Y) $($r.X2) $($r.Y2)" -eq "$($had.X) $($had.Y) $($had.X2) $($had.Y2)"
+        $fits = SendShows
+        Write-Host "Zoom, $what, ${zoom}: $($r.X) $($r.Y) to $($r.X2) $($r.Y2), it was $($had.X) $($had.Y) to $($had.X2) $($had.Y2), the same: $same, Send shows: $fits"
+        if (!$same -or !$fits) { $script:outside += "$what $zoom" }
+        if ($zoom -match '140|125|90') { Shot "$what-$($zoom.Split(' ')[1])" }
+    }
+    Keys '^='; Keys '^='; Start-Sleep 1
+}
+[void][Win]::ShowWindow($p.MainWindowHandle, 3); Start-Sleep 1
+Stays maximised
+if (![Win]::IsZoomed($p.MainWindowHandle)) { Fail 'staying maximised after a zoom' }
+[void][Win]::ShowWindow($p.MainWindowHandle, 9); Start-Sleep 1
+OnScreen 'after it was maximised'
+$normal = [Win]::Size($p.MainWindowHandle)
+Keys '{F11}'; Start-Sleep 1
+if ($normal -eq [Win]::Size($p.MainWindowHandle)) { Fail 'full screen' }
+Stays full
+Keys '{F11}'; Start-Sleep 1
+OnScreen 'after full screen'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing after a zoom' }
 if ($outside) { Fail "keeping the window on the screen: $($outside -join ', ')" }
