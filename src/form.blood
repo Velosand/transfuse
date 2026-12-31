@@ -234,6 +234,61 @@ pub fn Request.with_row(r: Request, table: Table, live: bool, i: u64, row: Optio
     r.with_pieces(table, on, off)
 }
 
+/// The rows of a pasted list, and whether each one is on: `a=1&b=2`, an address with a query, or one row a line
+/// as `name: value`, `name=value` or two columns. Nothing if the text isn't a list.
+pub fn rows_in(text: str) -> Option<Vec<(bool, Row)>> {
+    let lines = filled_lines(text.trim())
+    if lines.is_empty() || lines[0].starts_with("[") || (lines[0].starts_with("{") && !lines[0].starts_with("{{")) { return .None }
+    let out: Vec<(bool, Row)> = []
+    if lines.len() == 1 {
+        let line = lines[0].trim().clone()
+        let eq = line.find("=") ?? line.len()
+        let ask = line.find("?") ?? line.len()
+        let query = ask < eq && !line[0..ask].contains(" ")
+        if query { let (a, b) = query_span(line); line = line[a..b].clone() }
+        if query || (line.contains("=") && !line[0..eq].contains(":") && !line.contains("\t")) {
+            for piece in line.split("&") { if !piece.is_empty() { out.push((true, row_of(piece, .Query))) } }
+            return .Some(out)
+        }
+    }
+    let split = false
+    for line in lines {
+        let line = line.trim().clone()
+        // Postman writes a row that is off like this.
+        let on = !line.starts_with("//")
+        if !on { line = line[2..line.len()].clone() }
+        let end = line.len()
+        let at = line.find("\t") ?? std.num.min(line.find(":") ?? end, line.find("=") ?? end)
+        if at < end { split = true }
+        out.push((on, Row { name: line[0..at].trim().clone(), value: line[std.num.min(at + 1, end)..end].trim().clone() }))
+    }
+    if split { .Some(out) } else { .None }
+}
+
+/// The request with these rows in place of the one at `i`.
+pub fn Request.with_rows(r: Request, table: Table, i: u64, rows: Vec<(bool, Row)>) -> Request {
+    let (on, off) = r.pieces(table)
+    let out: Vec<str> = []
+    for k in 0..std.num.min(i, on.len()) { out.push(on[k].clone()) }
+    for (live, row) in rows { if live { out.push(piece_of(row, table)) } else { off.push(piece_of(row, table)) } }
+    for k in i + 1..on.len() { out.push(on[k].clone()) }
+    r.with_pieces(table, out, off)
+}
+
+/// All rows as text, one a line, the way Postman writes them.
+pub fn Request.rows_text(r: Request, table: Table) -> str {
+    let (on, off) = r.rows(table)
+    let out: Vec<str> = []
+    let (a, b) = (0u64, 0u64)
+    for live in if table is .Query { r.query_order(on.len(), off.len()) } else { r.query_order(on.len(), 0) } {
+        let row = if live { on[a].clone() } else { off[b].clone() }
+        if live { a += 1 } else { b += 1 }
+        out.push("${if live { "" } else { "//" }}${row.name}:${if row.file { "@" } else { "" }}${row.value.replace("\n", " ")}")
+    }
+    while b < off.len() { out.push("//${off[b].name}:${if off[b].file { "@" } else { "" }}${off[b].value.replace("\n", " ")}"); b += 1 }
+    std.text.join(out, "\n")
+}
+
 priv fn place(mut list: Vec<str>, i: u64, row: Option<Row>, table: Table) {
     if row is .Some(row) {
         if i < list.len() { list[i] = piece_of(row, table) } else { list.push(piece_of(row, table)) }

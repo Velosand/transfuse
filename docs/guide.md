@@ -274,7 +274,9 @@ For example, sign in with one request and send its token with the others.
 4. Send the request.
 5. Write `{{token}}` in the address, a header or the body of other requests. It works when you send one, and in a run of a folder.
 
-**If the value isn't there,** the app says so above the reply. In a run, the request counts as failed. The old value is dropped, also if the request itself fails, so it isn't sent by mistake.
+**If you send a request before its value is there,** the app names the request that you have to send first.
+
+**If the value isn't in the reply,** the app says so above it. In a run, the request counts as failed. The old value is dropped, also if the request itself fails, so it isn't sent by mistake.
 
 **Where values are kept:** only in memory. They are gone when you close the app, and no file has them. They belong to the environment that was in use, so switching to another one and sending a request drops them.
 
@@ -283,6 +285,13 @@ For example, sign in with one request and send its token with the others.
 A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
 
 The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
+
+## Go back to a reply
+
+When you open another request and come back, the last reply is still there, with its headers, what was sent and its checks. So you can copy an ID or a token from one reply into the next request. To have that done for you, see [Use a value from a reply](#use-a-value-from-a-reply).
+
+- If you changed the request or the environment since, the app says so above the reply.
+- Replies are only kept in memory, up to 8 MB in all. The oldest go first, and all of them are gone when you close the app. Errors, messages of WebSockets and the replies of a folder run aren't kept.
 
 ## Look at a reply in another way
 
@@ -318,7 +327,7 @@ A new reply starts with everything open.
 
 ## See what was sent
 
-If a server doesn't answer as you expect, look at the request that it got.
+If a server doesn't answer as you expect, look at the request that it got. In Postman, this is in the Console.
 
 1. Send the request.
 2. Click Sent, beside the reply.
@@ -479,6 +488,8 @@ Without that, the results still show, but after the next prompt. Sending them to
 
 The Query tab shows the part of the address after `?` as a table. Type in the empty row to add one. Clear a row's box to switch it off without losing it, or click `×` to remove it.
 
+To add many at once, paste them into an empty Name box. It takes `page=1&limit=20`, a whole address, one row a line as `name: value` or `name=value`, and two columns from a spreadsheet. In a list with one row a line, a row that starts with `//` is added switched off. Copy all copies the rows in the same way, as Postman's bulk edit does. This also works for forms.
+
 The methods include `QUERY`, which asks for something with a body.
 
 The menu in the Body tab chooses the kind of body:
@@ -603,11 +614,11 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.23.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.24.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 1.97 MB | 502 MB |
+| **Mac**, installed | 1.98 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
 | **Windows**, installed | 2.7 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
@@ -758,7 +769,7 @@ The app's own code is Blood. It relies on three things that are not:
 
 You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
 
-For an app as small as the released one, also put LLVM's linker in `.toolchain/bin/`, as `ld64.lld`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without the linker the app works the same and is about 0.4 MB larger.
+For an app as small as the released one, run [tools/toolchain.sh](../tools/toolchain.sh) on a Mac with Apple silicon. It downloads 1.5 GB and puts LLVM's Clang and linker in `.toolchain/`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without that linker the app works the same and is about 0.4 MB larger.
 
 On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text), and [tools/patch-text.py](../tools/patch-text.py) puts them in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
 
@@ -786,3 +797,13 @@ TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.
 
 To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs` and `tools/pack-linux.sh`. For Linux, `tools/wgpu.sh` builds the graphics library with only what the app uses.
+
+## Make a release
+
+1. Change the version in `package.blood`, `src/mcp.blood`, `src/net.blood`, `src/update.blood` and `tools/bundle.sh`. In `src/update_tests.blood`, use the version after it.
+2. In `CHANGELOG.md`, start each new entry with the version, such as `**0.24.0:**`.
+3. Push this to `main`. Then push the tag: `git tag v0.24.0 && git push origin v0.24.0`.
+4. Wait for the [Release workflow](../.github/workflows/release.yml). It stops if a version is wrong, or if a test fails on Linux, Windows or Apple silicon. Look at the pictures it keeps.
+5. Open the draft on the Releases page, edit its text, and publish it.
+
+Nobody sees the release before step 5. If a job fails by chance, choose Re-run failed jobs. To try the workflow without a draft, run it by hand on GitHub. The text about the downloads is in [tools/release.md](../tools/release.md).

@@ -116,6 +116,8 @@ bool transfuse_window_pick(int kind, const unsigned char *title, size_t title_n,
     [panel beginSheetModalForWindow:w completionHandler:^(NSModalResponse how) {
         [NSNotificationCenter.defaultCenter removeObserver:back];
         picked = how == NSModalResponseOK ? panel.URL.path ?: @"" : @"";
+        // The window doesn't always get the keyboard back by itself either.
+        dispatch_async(dispatch_get_main_queue(), ^{ if (NSApp.active && !w.attachedSheet) [w makeKeyWindow]; });
     }];
     return true;
 }

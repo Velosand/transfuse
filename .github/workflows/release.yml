@@ -1,0 +1,61 @@
+# Builds and tests a version, and makes a draft of its release. A person publishes the draft.
+# It starts with a tag such as v0.24.0. Run it by hand to try everything without a draft.
+name: Release
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - run: python3 tools/release.py ${{ github.ref_type == 'tag' && '"$GITHUB_REF_NAME"' || '' }} > notes.md
+      - run: cat notes.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: notes
+          path: notes.md
+
+  platforms:
+    needs: check
+    uses: ./.github/workflows/platforms.yml
+    with:
+      only: release
+
+  draft:
+    needs: platforms
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: all
+      - name: Take the files of the release
+        run: |
+          mkdir files
+          for name in mac-arm64.zip windows-x86_64.zip windows-x86_64-setup.exe windows-x86_64.msi \
+            linux-x86_64.tar.gz linux-x86_64.deb linux-x86_64.rpm linux-x86_64.AppImage; do
+            cp all/*/"transfuse-$name" files/
+          done
+          ls -l files
+      - name: Make the draft
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # A second try puts its files in the draft of the first one. A published release stays as it is.
+          case "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)" in
+            true) gh release upload "$GITHUB_REF_NAME" files/* --clobber ;;
+            false) echo "$GITHUB_REF_NAME is published already"; exit 1 ;;
+            *) gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Transfuse ${GITHUB_REF_NAME#v}" --notes-file all/notes/notes.md ;;
+          esac
