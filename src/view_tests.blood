@@ -1440,3 +1440,48 @@ test "a click on the arrow beside a line collapses it" {
         assert r.s.reply.count() == 7 && r.s.reply.row_of(r.s.reply.caret) == 1
     }
 }
+
+test "the mouse selects text in a field" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.click(600.0, 66.0)
+        r.type_text("https://a.test/users")
+        let mouse = FieldMouse {}
+        let .Some(b) = r.w.rect_of(url_id()) else { return }
+        let y = b.y + b.h / 2.0
+        let sec: u64 = 1_000_000_000
+        r.does(.Move { x: b.x + 300.0, y })
+        r.does(.Down { x: b.x + 300.0, y })
+        let _ = mouse.follow(mut r.w, 0, 10 * sec)
+        r.does(.Move { x: b.x - 50.0, y })
+        let _ = mouse.follow(mut r.w, 0, 11 * sec)
+        r.does(.Up { x: b.x - 50.0, y })
+        let _ = mouse.follow(mut r.w, 0, 12 * sec)
+        // Moving on after the button is up changes nothing.
+        r.does(.Move { x: b.x + 90.0, y })
+        assert mouse.follow(mut r.w, 0, 13 * sec) is .None
+        assert mouse.text.selected() == "https://a.test/users"
+        r.type_text("b.test/x")
+        assert r.s.url == "b.test/x"
+
+        // Two quick clicks take a word, also if both were over before the app looked.
+        r.does(.Move { x: b.x + 14.0, y })
+        for i in 0..2 {
+            r.does(.Down { x: b.x + 14.0, y })
+            let _ = mouse.follow(mut r.w, 0, 20 * sec + i * 100_000_000)
+            r.does(.Up { x: b.x + 14.0, y })
+            let _ = mouse.follow(mut r.w, 0, 20 * sec + i * 100_000_000 + 1)
+        }
+        let word = mouse.text.selected()
+        assert !word.is_empty() && word != "b.test/x"
+        r.click(b.x + 300.0, y)
+        let _ = mouse.follow(mut r.w, 1, 30 * sec)
+        assert mouse.text.selection.empty()
+        r.click(b.x + 14.0, y)
+        assert mouse.follow(mut r.w, 2, 31 * sec) is .Some(_) && mouse.text.selected() == word
+        r.click(b.x + 14.0, y)
+        let _ = mouse.follow(mut r.w, 3, 32 * sec)
+        r.type_text("c.test")
+        assert r.s.url == "c.test"
+    }
+}

@@ -1,5 +1,5 @@
 // Clicks and types inside the app, for tests/use-mac.sh. The app stays in the background.
-// $STEPS is a file with a step on each line: click X Y | double X Y | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE | frame FILE | system light or dark
+// $STEPS is a file with a step on each line: click X Y | double X Y | drag X Y X2 | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE | frame FILE | system light or dark
 #import <Cocoa/Cocoa.h>
 
 static void on(void (^b)(void)) { dispatch_sync(dispatch_get_main_queue(), b); }
@@ -28,6 +28,21 @@ static void click(double x, double y, int clicks) {
     });
     usleep(200000);
 }
+// Presses the button at X Y, moves to X2 and lets go there.
+static void drag(double x, double y, double x2) {
+    NSEventType t[] = {NSEventTypeMouseMoved, NSEventTypeLeftMouseDown, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseDragged, NSEventTypeLeftMouseUp};
+    double at[] = {x, x, (x + x2) / 2, x2, x2};
+    for (int i = 0; i < 5; i++) {
+        NSEventType type = t[i];
+        double to = at[i];
+        on(^{
+            NSWindow *w = window();
+            [NSApp postEvent:[NSEvent mouseEventWithType:type location:NSMakePoint(to, w.contentView.frame.size.height - y) modifierFlags:0 timestamp:now()
+                windowNumber:w.windowNumber context:nil eventNumber:i clickCount:i > 0 pressure:i > 0 && i < 4] atStart:NO];
+        });
+        usleep(60000);
+    }
+}
 static void run(void) {
     __block bool open = false;
     while (!open) { usleep(100000); on(^{ open = window() != nil; }); }
@@ -37,6 +52,7 @@ static void run(void) {
         NSArray<NSString *> *p = [line componentsSeparatedByString:@" "];
         if ([p[0] isEqual:@"click"]) click(p[1].doubleValue, p[2].doubleValue, 1);
         else if ([p[0] isEqual:@"double"]) for (int i = 1; i < 3; i++) click(p[1].doubleValue, p[2].doubleValue, i);
+        else if ([p[0] isEqual:@"drag"]) drag(p[1].doubleValue, p[2].doubleValue, p[3].doubleValue);
         // As if the system went light or dark. Only this app sees it.
         else if ([p[0] isEqual:@"system"]) { on(^{ NSApp.appearance = [NSAppearance appearanceNamed:[p[1] isEqual:@"light"] ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua]; }); usleep(300000); }
         // The size of the window.

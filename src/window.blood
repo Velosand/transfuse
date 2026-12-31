@@ -8,6 +8,8 @@ extern service MacWindow {
     fn start() = "transfuse_window_start"
     /// Whether there was a double-click since the last time, where, and how wide the window is.
     fn doubled(mut x: f32, mut y: f32, mut w: f32) -> bool = "transfuse_window_doubled"
+    /// How many clicks the last press of the mouse was, such as 2 for a double-click. 0 if there was none since the last time.
+    fn clicks() -> u32 = "transfuse_window_clicks"
     /// Whether Settings was picked there since the last time.
     fn settings() -> bool = "transfuse_window_settings"
     /// The keys for Settings in the menu bar, together with Command. 13 is Return, and 0 is none.

@@ -8,12 +8,13 @@ home=$(mktemp -d)
 box=$home/Transfuse
 cat > "$home/hand.c" <<'C'
 #include <ApplicationServices/ApplicationServices.h>
+#include <Carbon/Carbon.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 static void send(CGEventRef e, CGEventFlags f) { CGEventSetFlags(e, f); CGEventPost(kCGHIDEventTap, e); CFRelease(e); usleep(60000); }
-// hand window PID | hand click X Y | hand type ASCII | hand key CODE [cmd] [shift]
+// hand window PID | hand click X Y | hand drag X Y X2 | hand layout NAME | hand type ASCII | hand key CODE [cmd] [shift]
 int main(int n, char **v) {
     if (!strcmp(v[1], "window")) {
         CFArrayRef all = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0);
@@ -32,6 +33,20 @@ int main(int n, char **v) {
         for (int i = 0; i < 3; i++) send(CGEventCreateMouseEvent(0, t[i], p, kCGMouseButtonLeft), 0);
         return 0;
     }
+    if (!strcmp(v[1], "drag")) {
+        double x = atof(v[2]), to = atof(v[4]), at[] = {x, x, (x + to) / 2, to, to};
+        CGEventType t[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseDragged, kCGEventLeftMouseDragged, kCGEventLeftMouseUp};
+        for (int i = 0; i < 5; i++) send(CGEventCreateMouseEvent(0, t[i], CGPointMake(at[i], atof(v[3])), kCGMouseButtonLeft), 0);
+        return 0;
+    }
+    if (!strcmp(v[1], "layout")) {
+        CFStringRef id = CFStringCreateWithFormat(0, 0, CFSTR("com.apple.keylayout.%s"), v[2]);
+        CFDictionaryRef want = CFDictionaryCreate(0, (const void **)&kTISPropertyInputSourceID, (const void **)&id, 1, &kCFTypeDictionaryKeyCallBacks, &kCFTypeDictionaryValueCallBacks);
+        CFArrayRef all = TISCreateInputSourceList(want, true);
+        if (!all || !CFArrayGetCount(all)) return 1;
+        TISInputSourceRef one = (TISInputSourceRef)CFArrayGetValueAtIndex(all, 0);
+        return TISEnableInputSource(one) || TISSelectInputSource(one);
+    }
     if (!strcmp(v[1], "type")) {
         for (char *c = v[2]; *c; c++) {
             UniChar u = *c;
@@ -49,7 +64,7 @@ int main(int n, char **v) {
     send(CGEventCreateKeyboardEvent(0, atoi(v[2]), 0), f);
 }
 C
-cc "$home/hand.c" -o "$home/hand" -framework ApplicationServices
+cc "$home/hand.c" -o "$home/hand" -framework ApplicationServices -framework Carbon
 hand() { "$home/hand" "$@"; }
 export LC_ALL=en_US.UTF-8
 
@@ -89,7 +104,12 @@ shot reply
 reply | grep -q 'Ada Lovelace' || fail 'copying a reply'
 
 click 79 56                      # New request
-click 720 66; paste 'localhost:8765/x'
+click 720 66; paste 'wrong.test'
+hand drag $((left + 720)) $((top + 66)) $((left + 340)); sleep .5; shot dragged   # Dragging over the address selects it
+hand layout Ukrainian || fail 'choosing a Ukrainian keyboard'
+sleep 1; paste 'localhost:8765/x'; key $A cmd; key $C cmd; shot cyrillic
+[ "$(pbpaste)" = 'localhost:8765/x' ] || fail 'copying and pasting with a Ukrainian keyboard'
+hand layout ABC; sleep 1; click 720 66
 click 302 66; click 300 134      # POST, from the menu
 click 400 116                    # Body
 click 400 300; paste '{"pasted": "日本語 é", "n": 1}'

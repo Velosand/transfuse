@@ -45,6 +45,15 @@ function Click($x, $y) {
     [Win]::mouse_event(2, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 30
     [Win]::mouse_event(4, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 150
 }
+# Presses the button, moves to another place and lets go there.
+function Drag($x, $y, $x2) {
+    foreach ($step in @(@($x, 2), @((($x + $x2) / 2), 0), @($x2, 4))) {
+        $at = New-Object Win+P; $at.X = $step[0]; $at.Y = $y
+        [void][Win]::ClientToScreen($p.MainWindowHandle, [ref]$at)
+        [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 100
+        if ($step[1]) { [Win]::mouse_event($step[1], 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 100 }
+    }
+}
 function Keys($k) { [Windows.Forms.SendKeys]::SendWait($k); Start-Sleep -Milliseconds 150 }
 function Reply { Click 800 400; Keys '^a'; Keys '^c'; "$(Get-Clipboard -Raw)" }
 # Whether the reply pane comes to hold all of these texts.
@@ -88,7 +97,7 @@ Click 736 666; Shot hex          # Hex, under the reply
 if (!(Expect '000000  7b 22 75 73')) { Fail 'showing the bytes of a reply' }
 
 Click 80 28                      # New request
-Click 600 66; Keys 'localhost:8765/x'
+Click 600 66; Keys 'wrong.test'; Drag 800 66 340; Shot dragged; Keys 'localhost:8765/x'   # Dragging over the address selects it
 Click 300 66; Click 300 134      # POST, from the menu
 Click 382 116                    # Body
 $word = -join [char[]](0x65E5, 0x672C, 0x8A9E, 0x20, 0xE9)

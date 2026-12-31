@@ -34,7 +34,12 @@ click 79 56
 click 302 66
 click 300 134
 click 700 66
-type localhost:8765/typed
+type wrong.test/address
+drag 900 66 340
+type localhost:8765/wrong
+double 515 66
+mark $home/word
+type typed
 key 36 return
 wait .5
 mark $home/typed
@@ -98,7 +103,7 @@ STEPS
 open -g -n --env HOME="$home" --env STEPS="$home/steps" --env DYLD_INSERT_LIBRARIES="$home/inside.dylib" "$app"
 wait_for pgrep -f "$app/Contents/MacOS/transfuse" || fail opening
 pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
-for name in open sent run typed stream checks live closed history settings light-settings light; do
+for name in open sent run word typed stream checks live closed history settings light-settings light; do
     wait_for test -f "$home/$name" || fail "reaching $name"
     # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
     # macOS doesn't redraw a window behind others until it is pictured, so the first picture can be old.

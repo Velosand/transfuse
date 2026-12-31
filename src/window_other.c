@@ -8,6 +8,7 @@ void transfuse_window_keys(unsigned ch, bool shift) {}
 bool transfuse_window_pick(int kind, const unsigned char *title, size_t title_n, const unsigned char *name, size_t name_n) { return false; }
 int transfuse_window_picked(unsigned char *out, size_t n) { return 0; }
 bool transfuse_window_doubled(float *x, float *y, float *w) { return false; }
+unsigned transfuse_window_clicks(void) { return 0; }
 bool transfuse_window_settings(void) { return false; }
 long long transfuse_keys_inflate(const unsigned char *from, size_t n, unsigned char *out, size_t out_n) { return -1; }
 

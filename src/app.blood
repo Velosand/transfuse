@@ -2703,6 +2703,22 @@ fn see_system(mut s: App, front: bool, mut was_front: bool, mut asked: Option<tr
     s.light != before
 }
 
+/// Lets the mouse select text in the field it was pressed in.
+fn select_text(mut s: App, mut r: ui.app.Runner<ui.app.Main, Msg>, mut mouse: FieldMouse) needs { MacWindow, std.sys.Clock } {
+    let clicks = MacWindow.clicks()
+    let .Some(i) = r.find_slot(ui.app.MAIN) else { return }
+    let slot = r.take_slot(i)
+    if move slot is .Some(win) {
+        let picked = mouse.follow(mut win.session.scene, clicks, transfuse.now_ms() * 1_000_000)
+        r.restore_slot(i, move win)
+        if picked is .Some(p) {
+            // This field keeps its own selection.
+            if s.seeking is .Some(pane) && mouse.id == seek_id(pane) { s.finder.select(p.anchor, p.caret) }
+            r.invalidate(ui.app.MAIN)
+        }
+    }
+}
+
 /// Where this app is on Windows, where it starts itself again for gRPC. Empty on the others.
 priv fn own_path() -> str needs { MacWindow } {
     let room: Vec<u8> = []
@@ -2761,6 +2777,7 @@ pub fn main() -> u8 {
         let front = false
         let _ = see_system(mut s, true, mut front, mut theme)
         let first = true
+        let mouse = FieldMouse {}
         let zoom: u64 = 100
         let font = ""
         let running = true
@@ -2794,6 +2811,7 @@ pub fn main() -> u8 {
                     if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                 },
             )
+            select_text(mut s, mut r, mut mouse)
             s.note_last()
             if first || s.choices.font.trim() != font {
                 font = s.choices.font.trim().clone()

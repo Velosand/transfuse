@@ -71,7 +71,10 @@ click 790 725; shot hex          # Hex, under the reply
 expect '000000  7b 22 75 73' || fail 'showing the bytes of a reply'
 
 click 90 28                      # New request
-click 700 66; say 'localhost:8765/x'
+click 700 66; say 'wrong.test'
+xdotool mousemove --window "$win" 900 66 mousedown 1; sleep .1   # Dragging over the address selects it
+xdotool mousemove --window "$win" 600 66; sleep .1; xdotool mousemove --window "$win" 340 66; sleep .1; xdotool mouseup 1; sleep .15
+shot dragged; say 'localhost:8765/x'
 click 300 66; xdotool mousemove --window "$win" 300 134; sleep .2
 shot menu                        # POST is lit under the mouse
 key Down; shot menu-keys; key Return   # and the arrow keys pick it

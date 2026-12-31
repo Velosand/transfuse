@@ -1,0 +1,84 @@
+/// Selects text with the mouse in the app's one-line fields. Blood's ui package only puts the caret where the mouse
+/// was pressed. A later version of it does this by itself (anomalyco/blood#12777), and then this file can go.
+namespace transfuse.app
+
+/// The last press in a field. `ui.TextField` knows what a drag, a double-click and a triple-click select.
+pub struct FieldMouse {
+    id: ui.Id = ui.Id.none()
+    /// Which press it was, while the button is down.
+    serial: Option<u64> = .None
+    text: ui.TextField = ui.TextField {}
+}
+
+/// Follows the mouse after the events of a turn. `clicks` is how many clicks the system counted since the last turn, or 0
+/// if it doesn't say. Gives what is selected now, if that changed.
+pub fn FieldMouse.follow<M>(mut m: FieldMouse, mut w: ui.Scene<M>, clicks: u32, now_ns: u64) -> Option<ui.FieldSelection> {
+    let id = w.eph.focus
+    let held = !id.is_none() && w.eph.press == id
+    if !held { m.text.release(); m.serial = .None }
+    if id.is_none() || (!held && clicks == 0) { return .None }
+    // Where the letters are in the picture that the user sees.
+    let .Some(route) = w.field_route(id) else { return .None }
+    if !(route.kind is .SingleLine) { return .None }
+    let shown: Option<ui.engine.DisplayedField> = .None
+    for f in w.routing.displayed.fields { if f.target == route.target { shown = .Some(f) } }
+    let .Some(field) = shown else { return .None }
+    let bind: Option<ui.engine.FieldBinding> = .None
+    for f in w.slab.v.fields { if f.id == id { bind = .Some(f) } }
+    let .Some(now) = bind else { return .None }
+    if now.text_rev != route.text_rev || now.read_only { return .None }
+    let box = field.text_rect
+    let (x, y) = (w.eph.pointer_x, w.eph.pointer_y)
+    // A quick tap is over before this sees it. The press was somewhere else if the mouse isn't on the field.
+    if !held && (x < box.x || x > box.x + box.w || y < box.y || y > box.y + box.h) { return .None }
+    let text = field_text(w, now)
+    let at = letter_at(text, w.latch.routes().stops, route, x - box.x - field.slide_dx, field.line_w)
+    let pressed = held && m.serial != .Some(w.eph.grip_serial)
+    if pressed || clicks > 0 {
+        if m.id != id || m.text.value != text { m.id = id; m.text.set(text) }
+        // The system knows best how fast a double-click is.
+        if clicks > 0 { m.text.blur() }
+        for i in 0..std.num.max(clicks, 1) { m.text.press(at, x, false, now_ns + i.to_u64()) }
+        if held { m.serial = .Some(w.eph.grip_serial) } else { m.text.release() }
+    } else { m.text.drag(at) }
+    let s = m.text.selection
+    let moved = if s.empty() { w.eph.caret_to(id, s.caret.to_u32()) } else { w.eph.select(id, s.anchor.to_u32(), s.caret.to_u32()) }
+    if moved { .Some(s) } else { .None }
+}
+
+/// The place in the text that is nearest to `x`. Without places from the system, all letters count as equally wide, as in Blood.
+priv fn letter_at(text: str, stops: Vec<ui.authority.GlyphStop>, route: ui.authority.FieldRoute, x: f32, wide: f32) -> u64 {
+    let first = route.first_stop.to_u64()
+    let n = route.stop_count.to_u64()
+    let at: u64 = 0
+    let best: f32 = std.f32.MAX
+    if n > 0 && first + n <= stops.len() {
+        let left = stops[first].x
+        for i in first..first + n { left = std.num.min(left, stops[i].x) }
+        for i in first..first + n {
+            let far = std.f32.abs(x - (stops[i].x - left))
+            if far < best { best = far; at = stops[i].byte }
+        }
+        return at
+    }
+    let ends: Vec<u64> = [0]
+    let end: u64 = 0
+    while end < text.len() { end = text.next_grapheme(end); ends.push(end) }
+    for i in 0..ends.len() {
+        let far = std.f32.abs(x - wide * i.to_f32() / std.num.max(ends.len() - 1, 1).to_f32())
+        if far < best { best = far; at = ends[i] }
+    }
+    at
+}
+
+/// What is in a field, without the hint that an empty one shows.
+priv fn field_text<M>(w: ui.Scene<M>, f: ui.engine.FieldBinding) -> str {
+    if f.value_len == 0 { return "" }
+    for k in w.slab.v.decl.marks {
+        if k.node == f.node && k.field_label is .Some(_) {
+            let at = k.value_at.to_u64()
+            return std.text.from_utf8_lossy(w.slab.v.decl.bytes.view_of()[at..at + k.value_len.to_u64()])
+        }
+    }
+    ""
+}

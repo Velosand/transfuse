@@ -1,9 +1,11 @@
 // What Blood's ui package doesn't do for a Mac window. See src/window.blood.
 #import <AppKit/AppKit.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#import <objc/runtime.h>
 #import <compression.h>
 
 static bool asked, doubled;
+static unsigned clicks;
 static NSPoint spot;
 static CGFloat width;
 static NSMenuItem *settings;
@@ -36,6 +38,7 @@ void transfuse_window_zoom(void) {
 // The window keeps presses in its title bar to itself, so that it can be dragged. This only looks at them.
 static void look(NSEvent *e) {
     NSWindow *w = e.window;
+    clicks = (unsigned)e.clickCount;
     if (e.clickCount != 2 || !w || w.styleMask & NSWindowStyleMaskFullScreen) return;
     NSView *frame = w.contentView.superview;
     // Not the window's own three buttons.
@@ -52,12 +55,28 @@ bool transfuse_window_doubled(float *x, float *y, float *w) {
     return true;
 }
 
+unsigned transfuse_window_clicks(void) {
+    unsigned n = clicks;
+    clicks = 0;
+    return n;
+}
+
+// Blood asks which letter a key has without Command. A Cyrillic or Greek keyboard then says с instead of c, and nothing is
+// copied. With Command, such a keyboard has the letters from A to Z.
+static NSString *(*letters)(NSEvent *, SEL, NSEventModifierFlags);
+static NSString *latin(NSEvent *e, SEL me, NSEventModifierFlags with) {
+    NSString *is = letters(e, me, with);
+    if (with || !(e.modifierFlags & NSEventModifierFlagCommand) || !is.length || [is characterAtIndex:0] < 128) return is;
+    return letters(e, me, NSEventModifierFlagCommand);
+}
+
 // Puts Settings at the top of the app's menu, and looks for double-clicks and for a change to light or dark.
 void transfuse_window_start(void) {
     static TransfuseMenu *target;
     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (target || !menu) return;
     target = [TransfuseMenu new];
+    letters = (void *)method_setImplementation(class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:)), (IMP)latin);
     [NSApp addObserver:target forKeyPath:@"effectiveAppearance" options:0 context:NULL];
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^(NSEvent *e) { look(e); return e; }];
     settings = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];
