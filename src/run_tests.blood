@@ -256,6 +256,9 @@ test "a reply in another encoding can be shown in every way" {
         defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
         tell(mut s, .Look(.Hex))
         assert s.reply.text.contains("22 e9") || s.reply.text.contains("e9 22")
+        // Base64 has the bytes that came too, not the text that the app made of them.
+        tell(mut s, .Look(.Base64))
+        assert s.reply.text == "eyJhIjoi6SJ9"
         for (look, text) in [(transfuse.Look.Raw, "{\"a\":\"é\"}"), (transfuse.Look.Formatted, "{\n  \"a\": \"é\"\n}")] {
             tell(mut s, .Look(look))
             assert exchange(mut s, mut wire, mut sign) && s.reply.text == text && s.raw is .Some(raw) && raw == body

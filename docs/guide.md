@@ -316,8 +316,9 @@ Under a reply, choose how to show it. The request isn't sent again.
 - **Formatted** lays JSON, XML and HTML out, with each value or element on its own line. Text inside an element stays together. Other text stays as it is, and so does XML with a mistake in it.
 - **Raw** is the text as the server sent it.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
+- **Base64** shows the bytes as one long line of letters, to copy an image or another file into JSON or a web page. It works for replies up to 10 MB.
 
-To see only a part of a JSON reply, type its path in Filter, beside these three:
+To see only a part of a JSON reply, type its path in Filter, beside these:
 
 - `users[0].name` is the name of the first user.
 - `users[].name` is a list with the name of every user. Users without a name are left out.

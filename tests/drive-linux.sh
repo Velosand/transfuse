@@ -69,6 +69,8 @@ echo "RESULT memory with a reply: $(memory) KB"
 expect 'Ada Lovelace' || fail 'copying a reply'
 click 790 725; shot hex          # Hex, under the reply
 expect '000000  7b 22 75 73' || fail 'showing the bytes of a reply'
+click 844 725; shot base64       # Base64, beside it
+expect 'eyJ1c2VycyI6' || fail 'showing a reply as Base64'
 
 click 90 28                      # New request
 click 700 66; say 'wrong.test'

@@ -1206,7 +1206,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h - notice - foot, s.mono())
     if foot == 0.0 { return }
     v.row("looks", ui.Box { h: .Fixed(foot), gap: 4.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
-        for (label, look) in [("Formatted", transfuse.Look.Formatted), ("Raw", transfuse.Look.Raw), ("Hex", transfuse.Look.Hex)] {
+        for (label, look) in [("Formatted", transfuse.Look.Formatted), ("Raw", transfuse.Look.Raw), ("Hex", transfuse.Look.Hex), ("Base64", transfuse.Look.Base64)] {
             let on = s.looks() == look
             let st = v.style(ui.Style {
                 color: .Some(rgb(if on { p.ink } else { p.quiet })), bg: .Some(rgb(if on { p.edge } else { p.panel }))
@@ -1214,7 +1214,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             })
             v.button_styled(label, label, st, .Look(look))
         }
-        if !(s.looks() is .Hex) && (s.reply.lang == "json" || !s.filter.is_empty()) {
+        if !s.looks().of_bytes() && (s.reply.lang == "json" || !s.filter.is_empty()) {
             v.field("filter", "Filter: items[0].name", s.filter, ui.FieldSpec { h: .Fixed(24.0), ..small_field(p, mut v, s.filter.is_empty()) }, { move t => Msg.Filter(move t) })
         }
     }

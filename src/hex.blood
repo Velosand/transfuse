@@ -1,9 +1,20 @@
-/// The bytes of a reply as numbers, for the Hex view.
+/// The bytes of a reply as numbers, for the Hex view, or as letters, for Base64.
 namespace transfuse
 
 /// How a reply is shown.
 @derive(Copy, Eq)
-pub enum Look { Formatted, Raw, Hex }
+pub enum Look { Formatted, Raw, Hex, Base64 }
+
+/// Whether it shows the bytes as they came, and not the text in them.
+pub fn Look.of_bytes(look: Look) -> bool { look is .Hex || look is .Base64 }
+
+/// The Base64 of a longer reply would only slow the window down. It isn't cut off, since part of it is no use.
+priv const BASE64_MAX: u64 = 10_000_000
+
+pub fn base64_text(body: Vec<u8>) -> str {
+    if body.len() > BASE64_MAX { return "Base64 shows replies up to 10 MB. This one has ${size_text(body.len())}. Click Save to keep it as a file." }
+    std.enc.base64_str(body, .Standard)
+}
 
 /// More than this would only slow the window down.
 priv const HEX_MAX: u64 = 262_144
