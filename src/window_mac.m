@@ -87,6 +87,17 @@ static NSString *latin(NSEvent *e, SEL me, NSEventModifierFlags with) {
     return letters(e, me, NSEventModifierFlagCommand);
 }
 
+// Blood keeps every key from macOS. The shortcut for the next keyboard layout, such as Command-Space, then does nothing,
+// because macOS looks for it while the app handles the keys. So Space with Command or Control goes to macOS too, and so
+// does each press and release of Command and the like, without which macOS ignores the Space.
+static NSEvent *(*next)(NSApplication *, SEL, NSEventMask, NSDate *, NSRunLoopMode, BOOL);
+static NSEvent *shared(NSApplication *app, SEL me, NSEventMask mask, NSDate *until, NSRunLoopMode mode, BOOL take) {
+    NSEvent *e = next(app, me, mask, until, mode, take);
+    bool space = e.type == NSEventTypeKeyDown && e.keyCode == 49 && e.modifierFlags & (NSEventModifierFlagCommand | NSEventModifierFlagControl);
+    if (take && (space || e.type == NSEventTypeFlagsChanged)) [app sendEvent:e];
+    return e;
+}
+
 // Puts Settings at the top of the app's menu, and looks for double-clicks and for a change to light or dark.
 void transfuse_window_start(void) {
     static TransfuseMenu *target;
@@ -94,6 +105,7 @@ void transfuse_window_start(void) {
     if (target || !menu) return;
     target = [TransfuseMenu new];
     letters = (void *)method_setImplementation(class_getInstanceMethod(NSEvent.class, @selector(charactersByApplyingModifiers:)), (IMP)latin);
+    next = (void *)method_setImplementation(class_getInstanceMethod(NSApplication.class, @selector(nextEventMatchingMask:untilDate:inMode:dequeue:)), (IMP)shared);
     [NSApp addObserver:target forKeyPath:@"effectiveAppearance" options:0 context:NULL];
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskLeftMouseDown handler:^(NSEvent *e) { look(e); return e; }];
     settings = [[NSMenuItem alloc] initWithTitle:@"Settings…" action:@selector(settings:) keyEquivalent:@","];

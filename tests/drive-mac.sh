@@ -14,7 +14,7 @@ cat > "$home/hand.c" <<'C'
 #include <string.h>
 #include <unistd.h>
 static void send(CGEventRef e, CGEventFlags f) { CGEventSetFlags(e, f); CGEventPost(kCGHIDEventTap, e); CFRelease(e); usleep(60000); }
-// hand window PID | hand click X Y | hand drag X Y X2 | hand layout NAME | hand type ASCII | hand key CODE [cmd] [shift]
+// hand window PID | hand click X Y | hand drag X Y X2 | hand layout [NAME] | hand switch | hand type ASCII | hand key CODE [cmd] [shift]
 int main(int n, char **v) {
     if (!strcmp(v[1], "window")) {
         CFArrayRef all = CGWindowListCopyWindowInfo(kCGWindowListOptionOnScreenOnly, 0);
@@ -37,6 +37,16 @@ int main(int n, char **v) {
         double x = atof(v[2]), to = atof(v[4]), at[] = {x, x, (x + to) / 2, to, to};
         CGEventType t[] = {kCGEventMouseMoved, kCGEventLeftMouseDown, kCGEventLeftMouseDragged, kCGEventLeftMouseDragged, kCGEventLeftMouseUp};
         for (int i = 0; i < 5; i++) send(CGEventCreateMouseEvent(0, t[i], CGPointMake(at[i], atof(v[3])), kCGMouseButtonLeft), 0);
+        return 0;
+    }
+    if (!strcmp(v[1], "layout") && n == 2) {
+        char name[200];
+        CFStringGetCString(TISGetInputSourceProperty(TISCopyCurrentKeyboardInputSource(), kTISPropertyInputSourceID), name, sizeof name, kCFStringEncodingUTF8);
+        return puts(name) < 0;
+    }
+    if (!strcmp(v[1], "switch")) {   // Command-Space, with the Command key itself, which macOS waits for
+        int code[] = {55, 49, 49, 55};
+        for (int i = 0; i < 4; i++) send(CGEventCreateKeyboardEvent(0, code[i], i < 2), i < 3 ? kCGEventFlagMaskCommand : 0);
         return 0;
     }
     if (!strcmp(v[1], "layout")) {
@@ -90,6 +100,10 @@ accept() {
 }
 pick() { click 187 56; accept "$@"; }
 
+# Command-Space for the next keyboard layout, in place of Spotlight
+hotkey() { defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add "$1" "<dict><key>enabled</key><$2/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>1048576</integer></array></dict></dict>"; }
+hotkey 64 false; hotkey 61 true
+/System/Library/PrivateFrameworks/SystemAdministration.framework/Resources/activateSettings -u; sleep 2
 open -n --env HOME="$home" "$app"
 sleep 6
 pid=$(pgrep -f "$app/Contents/MacOS/transfuse") || fail 'opening'
@@ -110,6 +124,9 @@ hand layout Ukrainian || fail 'choosing a Ukrainian keyboard'
 sleep 1; paste 'localhost:8765/x'; key $A cmd; key $C cmd; shot cyrillic
 [ "$(pbpaste)" = 'localhost:8765/x' ] || fail 'copying and pasting with a Ukrainian keyboard'
 hand layout ABC; sleep 1; click 720 66
+was=$(hand layout); hand switch; sleep 1
+[ "$(hand layout)" != "$was" ] || fail 'switching the keyboard layout with Command-Space'
+hand layout ABC; sleep 1
 click 302 66; click 300 134      # POST, from the menu
 click 400 116                    # Body
 click 400 300; paste '{"pasted": "日本語 é", "n": 1}'
