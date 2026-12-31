@@ -274,7 +274,9 @@ For example, sign in with one request and send its token with the others.
 4. Send the request.
 5. Write `{{token}}` in the address, a header or the body of other requests. It works when you send one, and in a run of a folder.
 
-**If the value isn't there,** the app says so above the reply. In a run, the request counts as failed. The old value is dropped, also if the request itself fails, so it isn't sent by mistake.
+**If you send a request before its value is there,** the app names the request that you have to send first.
+
+**If the value isn't in the reply,** the app says so above it. In a run, the request counts as failed. The old value is dropped, also if the request itself fails, so it isn't sent by mistake.
 
 **Where values are kept:** only in memory. They are gone when you close the app, and no file has them. They belong to the environment that was in use, so switching to another one and sending a request drops them.
 
@@ -283,6 +285,13 @@ For example, sign in with one request and send its token with the others.
 A value from a reply is filled in as it is. If it has `{{names}}` or line breaks in it, it can't bring in your other values or add headers. It also can't choose which file is uploaded.
 
 The rule is kept with the request, as a line such as `# @set token = data.token` among its headers. You can also write it there yourself. Such lines aren't sent. An import, a pasted curl command and an AI tool can't bring rules with them. A name with a dot or a bracket in it can't be used in a path.
+
+## Go back to a reply
+
+When you open another request and come back, the last reply is still there, with its headers, what was sent and its checks. So you can copy an ID or a token from one reply into the next request. To have that done for you, see [Use a value from a reply](#use-a-value-from-a-reply).
+
+- If you changed the request or the environment since, the app says so above the reply.
+- Replies are only kept in memory, up to 8 MB in all. The oldest go first, and all of them are gone when you close the app. Errors, messages of WebSockets and the replies of a folder run aren't kept.
 
 ## Look at a reply in another way
 
@@ -318,7 +327,7 @@ A new reply starts with everything open.
 
 ## See what was sent
 
-If a server doesn't answer as you expect, look at the request that it got.
+If a server doesn't answer as you expect, look at the request that it got. In Postman, this is in the Console.
 
 1. Send the request.
 2. Click Sent, beside the reply.
@@ -478,6 +487,8 @@ Without that, the results still show, but after the next prompt. Sending them to
 ## Queries, forms and files
 
 The Query tab shows the part of the address after `?` as a table. Type in the empty row to add one. Clear a row's box to switch it off without losing it, or click `×` to remove it.
+
+To add many at once, paste them into an empty Name box. It takes `page=1&limit=20`, a whole address, one row a line as `name: value` or `name=value`, and two columns from a spreadsheet. In a list with one row a line, a row that starts with `//` is added switched off. Copy all copies the rows in the same way, as Postman's bulk edit does. This also works for forms.
 
 The methods include `QUERY`, which asks for something with a body.
 

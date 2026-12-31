@@ -1073,6 +1073,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     if s.is_new() { welcome(s, mut v, w, h); return }
     let .Some(r) = s.result else {
+        if s.shown() is .Sent { v.text("none", "The exact request shows here after you send it, like in Postman's Console.", v.style(quiet)); return }
         v.text("none", "Press ${if transfuse.MAC { "Return" } else { "Enter" }} in the address or ${s.choices.chords[0].text()} anywhere to ${if s.on_socket() { "connect" } else { "send" }}.", v.style(quiet))
         return
     }
@@ -1326,11 +1327,19 @@ priv fn table(s: App, mut v: ui.View<Msg>, t: transfuse.Table, w: f32, h: f32) {
                 else { table_row(p, mut v, t, false, b, off[b], false, w); b += 1 }
             }
             table_row(p, mut v, t, true, on.len(), none, true, w)
+            copy_rows(p, mut v)
             return
         }
         for i in 0..on.len() { table_row(p, mut v, t, true, i, on[i], false, w) }
         table_row(p, mut v, t, true, on.len(), none, true, w)
         for i in 0..off.len() { table_row(p, mut v, t, false, i, off[i], false, w) }
+        if on.len() + off.len() > 0 { copy_rows(p, mut v) }
+    }
+}
+
+priv fn copy_rows(p: Paint, mut v: ui.View<Msg>) {
+    v.row("copy", ui.Box { h: .Fixed(28.0), align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v =>
+        ui.kit.button(mut v, "all", "Copy all", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyRows)
     }
 }
 
