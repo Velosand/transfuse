@@ -614,11 +614,11 @@ If a service needs more settings, add them to the line in Headers, such as `audi
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.23.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.24.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 1.97 MB | 502 MB |
+| **Mac**, installed | 1.98 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
 | **Windows**, installed | 2.7 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |

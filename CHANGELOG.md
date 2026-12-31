@@ -2,12 +2,12 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.23.1 gives the window the keyboard back after a file dialog on a Mac.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters.
 
 ### Added
 
-- Replies stay when you open another request. Go back, and the last reply is there, with its headers, what was sent and its checks, until you close the app. Before, opening another request threw the reply away, so to copy a token or an ID from it you had to send the request again.
-- Several parameters can be pasted at once. Paste `page=1&limit=20`, one `name: value` a line or two columns of a spreadsheet into an empty Name box under Query or in a form, and each gets its own row. Copy all copies the rows. Before, everything went into the one box.
+- **0.24.0:** Replies stay when you open another request. Go back, and the last reply is there, with its headers, what was sent and its checks, until you close the app. Before, opening another request threw the reply away, so to copy a token or an ID from it you had to send the request again.
+- **0.24.0:** Several parameters can be pasted at once. Paste `page=1&limit=20`, one `name: value` a line or two columns of a spreadsheet into an empty Name box under Query or in a form, and each gets its own row. Copy all copies the rows. Before, everything went into the one box.
 - **0.23.0:** Search in the reply and in the request. Press Command-F, or Ctrl-F on Windows and Linux, and type. The app marks every hit and shows how many there are. Return goes to the next one and Shift-Return to the one before. Before, there was no way to find text in a long reply other than reading it.
 - **0.23.0:** Parts of JSON can be collapsed, in the reply and in the body of a request. Click the arrow beside a line that ends in `{` or `[`, and click it again to open it. Copy, Save and Send still use all of the text. Before, you had to scroll past long objects and lists.
 - **0.23.0:** A setting of its own for anonymous usage statistics. With it off, the daily look for updates only asks for the newest version, and says nothing about your app. Before, the two could only be turned off together.
@@ -26,7 +26,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Changed
 
-- If a `{{name}}` has no value, and another request saves it from its reply, the message names that request. Before, it only said to add the value under Variables.
+- **0.24.0:** If a `{{name}}` has no value, and another request saves it from its reply, the message names that request. Before, it only said to add the value under Variables.
 - **0.23.0:** On a Mac, the system unpacks zip files when you import a Postman backup or restore one of your own. The app no longer carries its own code for that, which makes it 33 KB smaller.
 - **0.23.0:** Settings that are on or off have a switch, and "Look for updates" is now called "Look for updates automatically". Before, a button said "Turn off" or "Turn on".
 - **0.23.0:** Settings is in six groups: Look, Text, Shortcuts, Requests, Network and App. Before, it was one long list.
@@ -37,7 +37,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
-- **0.23.1:** On a Mac, the window has the keyboard again as soon as a file dialog closes. Before, it could take a click first, so Escape didn't close Share after you saved a file.
+- **0.24.0:** On a Mac, the window has the keyboard again as soon as a file dialog closes. Before, it could take a click first, so Escape didn't close Share after you saved a file.
 - **0.23.0:** Return works in a short body while Wrap long lines is on. Before, the app closed when a new line made the text longer than the rows it had, and what you typed last could be lost.
 - **0.22.1:** Addresses can have letters of any language, such as `https://example.com/سلام?q=日本`. The app encodes them the way browsers do, also in domain names such as `münchen.de`, and also for WebSockets and gRPC. Before, they were sent as they were typed. Some servers answered with 400, and on a Mac such a domain name wasn't found.
 - **0.22.1:** Persian, Arabic and Hebrew are drawn in the right order on Windows and Linux, and their letters are joined. Before, letters could be apart and in reverse, mostly in lines that also had English in them. The Mac was right already.
