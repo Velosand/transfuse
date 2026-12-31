@@ -16,7 +16,7 @@ CREATE TABLE IF NOT EXISTS requests (
   PRIMARY KEY (day, system)
 );
 
--- The three tables below hold GitHub's own numbers for the repository, read once a day.
+-- The tables below hold GitHub's numbers for the repository and Cloudflare's numbers for the website, read once a day.
 
 -- GitHub's running total of downloads for each release file, as it stood at the end of that day.
 -- Downloads on one day are the difference to the day before.
@@ -44,4 +44,46 @@ CREATE TABLE IF NOT EXISTS referrers (
   views INTEGER NOT NULL,
   visitors INTEGER NOT NULL,
   PRIMARY KEY (day, referrer)
+);
+
+-- The pages of the repository that were opened most. Like the sources, GitHub gives the ten largest over the 14 days up to that day.
+CREATE TABLE IF NOT EXISTS pages (
+  day TEXT NOT NULL,
+  path TEXT NOT NULL,
+  views INTEGER NOT NULL,
+  visitors INTEGER NOT NULL,
+  PRIMARY KEY (day, path)
+);
+
+-- Stars, forks and watchers of the repository, as they stood at the end of that day.
+CREATE TABLE IF NOT EXISTS totals (
+  day TEXT NOT NULL PRIMARY KEY,
+  stars INTEGER NOT NULL,
+  forks INTEGER NOT NULL,
+  watchers INTEGER NOT NULL
+);
+
+-- Visits to transfuseapp.com on that day, from Cloudflare Web Analytics. Only browsers that run its script are counted.
+-- kind 'all' is the day's total and 'bots' the visits Cloudflare took for programs; both have an empty name.
+-- The other kinds split the total, without bots: 'page', 'source' (the site the visitor came from, empty if none),
+-- 'country', 'device', 'browser' and 'system'. loads counts pages, visits counts arrivals from another site.
+CREATE TABLE IF NOT EXISTS site (
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  name TEXT NOT NULL,
+  visits INTEGER NOT NULL,
+  loads INTEGER NOT NULL,
+  PRIMARY KEY (day, kind, name)
+);
+
+-- Everything Cloudflare served for transfuseapp.com on that day, also to programs and to browsers that block scripts.
+-- addresses counts different internet addresses. No address is stored.
+CREATE TABLE IF NOT EXISTS site_requests (
+  day TEXT NOT NULL PRIMARY KEY,
+  requests INTEGER NOT NULL,
+  page_views INTEGER NOT NULL,
+  addresses INTEGER NOT NULL,
+  bytes INTEGER NOT NULL,
+  cached INTEGER NOT NULL,
+  threats INTEGER NOT NULL
 );

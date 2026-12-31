@@ -8,8 +8,11 @@ routes = [{ pattern = "transfuseapp.com/latest*", zone_name = "transfuseapp.com"
 [observability]
 enabled = false
 
-# Once a day, the Worker stores GitHub's download and visit numbers. It needs the secret GITHUB_TOKEN:
-# `wrangler secret put GITHUB_TOKEN`, with a token that may only read "Administration" of this repository.
+# Once a day, the Worker stores GitHub's numbers for the repository and Cloudflare's numbers for the website.
+# It needs four secrets, each set with `wrangler secret put NAME`:
+# GITHUB_TOKEN: a token that may only read "Administration" of this repository.
+# CLOUDFLARE_TOKEN: a token that may only read analytics of the account and the zone.
+# CLOUDFLARE_ACCOUNT and CLOUDFLARE_ZONE: their ids.
 [triggers]
 crons = ["55 23 * * *"]
 

@@ -1,6 +1,7 @@
 // https://transfuseapp.com/latest tells Transfuse the newest version, and counts the checks.
 // It adds up the checks and the requests that the apps sent, for each day. It doesn't store or log addresses, and it can't tell two apps apart.
-// Once a day it also stores GitHub's own numbers for the repository: downloads, visits and where the visits came from.
+// Once a day it also stores GitHub's numbers for the repository and Cloudflare's numbers for the website: downloads, visits
+// and where the visits came from. Both are totals that GitHub and Cloudflare already have.
 const LATEST = "https://github.com/s-kris/transfuse/releases/latest";
 const GITHUB = "https://api.github.com/repos/s-kris/transfuse";
 
@@ -23,7 +24,10 @@ export default {
 
   // Runs shortly before midnight UTC, see wrangler.toml. The day is the planned one, also when the run starts late.
   async scheduled(controller, env) {
-    await record(env, new Date(controller.scheduledTime).toISOString().slice(0, 10));
+    const day = new Date(controller.scheduledTime).toISOString().slice(0, 10);
+    const runs = await Promise.allSettled([repository(env, day), website(env, day)]);
+    const failed = runs.find((run) => run.status === "rejected");
+    if (failed) throw failed.reason;
   },
 };
 
@@ -53,7 +57,7 @@ async function latest(ctx) {
 
 // GitHub keeps one running total of downloads for each file, and forgets visits after 14 days. So we store both each day.
 // A later run replaces the rows of the days it sees again, because GitHub's numbers for today aren't final yet.
-async function record(env, day) {
+async function repository(env, day) {
   const downloads = [];
   for (let page = 1; ; page++) {
     const releases = await github(env, `/releases?per_page=100&page=${page}`);
@@ -62,25 +66,20 @@ async function record(env, day) {
     }
     if (releases.length < 100) break;
   }
-  const [views, clones, referrers] = await Promise.all(
-    ["/traffic/views", "/traffic/clones", "/traffic/popular/referrers"].map((path) => github(env, path)),
+  const [totals, views, clones, referrers, pages] = await Promise.all(
+    ["", "/traffic/views", "/traffic/clones", "/traffic/popular/referrers", "/traffic/popular/paths"].map((path) => github(env, path)),
   );
   const visits = {};
   for (const v of views.views) visits[v.timestamp.slice(0, 10)] = [v.count, v.uniques, 0, 0];
   for (const c of clones.clones) (visits[c.timestamp.slice(0, 10)] ??= [0, 0, 0, 0]).splice(2, 2, c.count, c.uniques);
-  const cell = (i) => `json_extract(value, '$[${i}]')`;
   await env.DB.batch([
-    env.DB.prepare(
-      `INSERT INTO downloads SELECT ?1, ${cell(0)}, ${cell(1)}, ${cell(2)} FROM json_each(?2) WHERE true ON CONFLICT DO UPDATE SET n = excluded.n`,
-    ).bind(day, JSON.stringify(downloads)),
-    env.DB.prepare(
-      `INSERT INTO visits SELECT ${cell(0)}, ${cell(1)}, ${cell(2)}, ${cell(3)}, ${cell(4)} FROM json_each(?1) WHERE true
-       ON CONFLICT DO UPDATE SET views = excluded.views, visitors = excluded.visitors, clones = excluded.clones, cloners = excluded.cloners`,
-    ).bind(JSON.stringify(Object.entries(visits).map(([date, numbers]) => [date, ...numbers]))),
-    env.DB.prepare(
-      `INSERT INTO referrers SELECT ?1, ${cell(0)}, ${cell(1)}, ${cell(2)} FROM json_each(?2) WHERE true
-       ON CONFLICT DO UPDATE SET views = excluded.views, visitors = excluded.visitors`,
-    ).bind(day, JSON.stringify(referrers.map((r) => [r.referrer, r.count, r.uniques]))),
+    env.DB.prepare("INSERT INTO totals VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET stars = excluded.stars, forks = excluded.forks, watchers = excluded.watchers")
+      .bind(day, totals.stargazers_count, totals.forks_count, totals.subscribers_count),
+    rows(env, "downloads", 4, "n = excluded.n", downloads.map((row) => [day, ...row])),
+    rows(env, "visits", 5, "views = excluded.views, visitors = excluded.visitors, clones = excluded.clones, cloners = excluded.cloners",
+      Object.entries(visits).map(([date, numbers]) => [date, ...numbers])),
+    rows(env, "referrers", 4, SEEN, referrers.map((r) => [day, r.referrer, r.count, r.uniques])),
+    rows(env, "pages", 4, SEEN, pages.map((p) => [day, p.path, p.count, p.uniques])),
   ]);
 }
 
@@ -91,4 +90,55 @@ async function github(env, path) {
   });
   if (!reply.ok) throw new Error(`GitHub answered ${reply.status} for ${path}`);
   return reply.json();
+}
+
+// What Cloudflare Web Analytics splits the visits to the website by. Cloudflare forgets them after about six months.
+const SPLITS = { page: "requestPath", source: "refererHost", country: "countryName", device: "deviceType", browser: "userAgentBrowser", system: "userAgentOS" };
+
+// Stores the last three days again each time, because Cloudflare's numbers for today aren't final yet.
+// The secrets are CLOUDFLARE_TOKEN (may only read analytics), CLOUDFLARE_ACCOUNT and CLOUDFLARE_ZONE.
+async function website(env, day) {
+  // Sorted by count, because sorting by visits gave no rows at all for the split by device.
+  const visits = (bot) => `rumPageloadEventsAdaptiveGroups(limit: 5000, orderBy: [count_DESC],
+    filter: { date_geq: $from, date_leq: $to, requestHost: "transfuseapp.com", bot: ${bot} })`;
+  const query = `query ($account: string, $zone: string, $from: Date, $to: Date) { viewer {
+    accounts(filter: { accountTag: $account }) {
+      all: ${visits(0)} { count sum { visits } dimensions { date } }
+      bots: ${visits(1)} { count sum { visits } dimensions { date } }
+      ${Object.entries(SPLITS).map(([kind, by]) => `${kind}: ${visits(0)} { count sum { visits } dimensions { date name: ${by} } }`).join("\n")}
+    }
+    zones(filter: { zoneTag: $zone }) {
+      httpRequests1dGroups(limit: 10, filter: { date_geq: $from, date_leq: $to }) {
+        dimensions { date } sum { requests pageViews bytes cachedRequests threats } uniq { uniques }
+      }
+    }
+  } }`;
+  const from = new Date(Date.parse(day) - 2 * 86400000).toISOString().slice(0, 10);
+  const reply = await fetch("https://api.cloudflare.com/client/v4/graphql", {
+    method: "POST",
+    headers: { authorization: `Bearer ${env.CLOUDFLARE_TOKEN}`, "content-type": "application/json" },
+    body: JSON.stringify({ query, variables: { account: env.CLOUDFLARE_ACCOUNT, zone: env.CLOUDFLARE_ZONE, from, to: day } }),
+  });
+  const answer = await reply.json().catch(() => null);
+  if (!reply.ok || !answer?.data || answer.errors) throw new Error(`Cloudflare answered ${reply.status}: ${JSON.stringify(answer?.errors)}`);
+  const site = Object.entries(answer.data.viewer.accounts[0]).flatMap(([kind, groups]) =>
+    groups.map((g) => [g.dimensions.date, kind, g.dimensions.name ?? "", g.sum.visits, g.count]),
+  );
+  const requests = answer.data.viewer.zones[0].httpRequests1dGroups.map((g) =>
+    [g.dimensions.date, g.sum.requests, g.sum.pageViews, g.uniq.uniques, g.sum.bytes, g.sum.cachedRequests, g.sum.threats],
+  );
+  await env.DB.batch([
+    rows(env, "site", 5, "visits = excluded.visits, loads = excluded.loads", site),
+    rows(env, "site_requests", 7,
+      "requests = excluded.requests, page_views = excluded.page_views, addresses = excluded.addresses, bytes = excluded.bytes, cached = excluded.cached, threats = excluded.threats",
+      requests),
+  ]);
+}
+
+const SEEN = "views = excluded.views, visitors = excluded.visitors";
+
+// One statement that stores a whole list. A row that is there already gets the new numbers.
+function rows(env, table, columns, replace, list) {
+  const cells = Array.from({ length: columns }, (_, i) => `json_extract(value, '$[${i}]')`).join(", ");
+  return env.DB.prepare(`INSERT INTO ${table} SELECT ${cells} FROM json_each(?) WHERE true ON CONFLICT DO UPDATE SET ${replace}`).bind(JSON.stringify(list));
 }
