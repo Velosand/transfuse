@@ -66,18 +66,25 @@ async function repository(env, day) {
     }
     if (releases.length < 100) break;
   }
-  const [totals, views, clones, referrers, pages] = await Promise.all(
-    ["", "/traffic/views", "/traffic/clones", "/traffic/popular/referrers", "/traffic/popular/paths"].map((path) => github(env, path)),
+  const [totals, views, clones, weekViews, weekClones, referrers, pages] = await Promise.all(
+    ["", "/traffic/views", "/traffic/clones", "/traffic/views?per=week", "/traffic/clones?per=week", "/traffic/popular/referrers", "/traffic/popular/paths"]
+      .map((path) => github(env, path)),
   );
-  const visits = {};
-  for (const v of views.views) visits[v.timestamp.slice(0, 10)] = [v.count, v.uniques, 0, 0];
-  for (const c of clones.clones) (visits[c.timestamp.slice(0, 10)] ??= [0, 0, 0, 0]).splice(2, 2, c.count, c.uniques);
+  // One row for each day or week: views, visitors, clones, cloners.
+  const visits = (views, clones) => {
+    const all = {};
+    for (const v of views.views) all[v.timestamp.slice(0, 10)] = [v.count, v.uniques, 0, 0];
+    for (const c of clones.clones) (all[c.timestamp.slice(0, 10)] ??= [0, 0, 0, 0]).splice(2, 2, c.count, c.uniques);
+    return Object.entries(all).map(([date, numbers]) => [date, ...numbers]);
+  };
+  const replace = "views = excluded.views, visitors = excluded.visitors, clones = excluded.clones, cloners = excluded.cloners";
   await env.DB.batch([
     env.DB.prepare("INSERT INTO totals VALUES (?, ?, ?, ?) ON CONFLICT DO UPDATE SET stars = excluded.stars, forks = excluded.forks, watchers = excluded.watchers")
       .bind(day, totals.stargazers_count, totals.forks_count, totals.subscribers_count),
     rows(env, "downloads", 4, "n = excluded.n", downloads.map((row) => [day, ...row])),
-    rows(env, "visits", 5, "views = excluded.views, visitors = excluded.visitors, clones = excluded.clones, cloners = excluded.cloners",
-      Object.entries(visits).map(([date, numbers]) => [date, ...numbers])),
+    rows(env, "visits", 5, replace, visits(views, clones)),
+    // GitHub's first week is cut off where its 14 days begin, so only weeks that start on a Monday are kept.
+    rows(env, "weeks", 5, replace, visits(weekViews, weekClones).filter(([week]) => new Date(week).getUTCDay() === 1)),
     rows(env, "referrers", 4, SEEN, referrers.map((r) => [day, r.referrer, r.count, r.uniques])),
     rows(env, "pages", 4, SEEN, pages.map((p) => [day, p.path, p.count, p.uniques])),
   ]);

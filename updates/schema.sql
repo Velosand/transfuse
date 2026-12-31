@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS visits (
   cloners INTEGER NOT NULL
 );
 
+-- The same for each week, which starts on a Monday. Someone who came on three days is one visitor here,
+-- so this isn't the sum of the days. The newest week is replaced until GitHub's 14 days no longer hold all of it.
+CREATE TABLE IF NOT EXISTS weeks (
+  week TEXT NOT NULL PRIMARY KEY,
+  views INTEGER NOT NULL,
+  visitors INTEGER NOT NULL,
+  clones INTEGER NOT NULL,
+  cloners INTEGER NOT NULL
+);
+
 -- Where visitors came from. GitHub gives the ten largest sources over the 14 days up to that day, not for the day alone.
 CREATE TABLE IF NOT EXISTS referrers (
   day TEXT NOT NULL,
