@@ -247,5 +247,7 @@ def client(box, cert, key):
     threading.Thread(target=serve, args=(8767, context), daemon=True).start()
 
 
+# Python looks up the name of 127.0.0.1 when a server starts. macOS 27 then asks for access to the local network, on top of the app.
+socket.getfqdn = lambda host="": host
 threading.Thread(target=secure, daemon=True).start()
 http.server.ThreadingHTTPServer(("127.0.0.1", 8765), Handler).serve_forever()
