@@ -1,11 +1,11 @@
-/// How the window is divided. The choice is two numbers in a file beside the saved requests.
+/// How the window is divided. The choice is the pane split and window size in a file beside the saved requests.
 namespace transfuse
 
 priv const LAYOUT: str = ".layout"
 
 /// How wide the list is, and how much of the rest the request takes.
 @derive(Copy, Eq)
-pub struct Layout { side: f32 = 232.0, split: f32 = 0.42 }
+pub struct Layout { side: f32 = 232.0, split: f32 = 0.42, width: u64 = 1180, height: u64 = 740 }
 
 priv const SIDE_MIN: f32 = 210.0
 priv const SIDE_MAX: f32 = 480.0
@@ -41,16 +41,24 @@ pub fn Layout.ask_to(l: Layout, x: f32, w: f32) -> Layout {
 
 pub fn layout_in(folder: str) -> Layout needs { std.sys.Fs } {
     let words = (read_text(std.path.join(folder, LAYOUT)) ?? "").trim().split(" ")
-    if words.len() != 2 { return Layout {} }
+    if words.len() != 2 && words.len() != 4 { return Layout {} }
     let side: Option<u64> = try std.num.parse_u64(words[0])
     let split: Option<u64> = try std.num.parse_u64(words[1])
     let (Some(side), Some(split)) = (side, split) else { return Layout {} }
     if side > 10_000 || split > 1000 { return Layout {} }
-    Layout { side: side.to_f32(), split: split.to_f32() / 1000.0 }
+    let l = Layout { side: side.to_f32(), split: split.to_f32() / 1000.0 }
+    if words.len() == 2 { return l }
+    l.window(std.num.parse_u64(words[2]) ?? 0, std.num.parse_u64(words[3]) ?? 0)
+}
+
+/// Ignore minimized windows and implausible sizes in an edited layout file.
+pub fn Layout.window(l: Layout, width: u64, height: u64) -> Layout {
+    if width < 820 || height < 460 || width > 32768 || height > 32768 { return l }
+    Layout { width, height, ..l }
 }
 
 /// Says whether that worked.
 pub fn keep_layout(folder: str, l: Layout) -> bool needs { std.sys.Fs } {
-    let done: Option<()> = try replace_file(std.path.join(folder, LAYOUT), "${l.side.to_u64()} ${std.f32.round(l.split * 1000.0).to_u64()}\n")
+    let done: Option<()> = try replace_file(std.path.join(folder, LAYOUT), "${l.side.to_u64()} ${std.f32.round(l.split * 1000.0).to_u64()} ${l.width} ${l.height}\n")
     done is .Some(_)
 }

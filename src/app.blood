@@ -378,6 +378,7 @@ pub struct App {
     reply: transfuse.Code = transfuse.Code { editable: false }
     /// The width of the window and of a letter in requests and replies, once they are known.
     room_w: f32 = 0.0
+    pending_size: Option<(u64, u64)> = .None
     letter_w: f32 = 0.0
     reply_head: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     /// What was sent, and the body that goes with it once curl has reported the headers.
@@ -1099,6 +1100,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.typed_colour = .None
             s.theme = .System
             s.layout = transfuse.Layout {}
+            s.pending_size = .None
             s.new_headers = ""
             s.keep_choices()
             if !transfuse.keep_theme(s.folder, s.theme) || !transfuse.keep_layout(s.folder, s.layout) || !transfuse.keep_new_headers(s.folder, "") { s.trouble = "Could not save to ${s.folder}" }
@@ -1546,7 +1548,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Import => s.choosing = .Some(.Import)
         .PasteCurl => s.curling = true
-        .Quit => { let _ = s.store(); cmds.quit() }
+        .Quit => {
+            if s.pending_size is .Some((w, h)) { let _ = transfuse.keep_layout(s.folder, s.layout.window(w, h)) }
+            let _ = s.store()
+            cmds.quit()
+        }
     }
 }
 
@@ -2683,7 +2689,7 @@ fn App.load_font(mut s: App, mut w: ui.Window) needs { ui.WindowHost } {
 priv fn window_spec(s: App) -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         kind: .Standard {
-            initial_size: ui.app.Size { w: 1180.0, h: 740.0 }
+            initial_size: ui.app.Size { w: s.layout.width.to_f32(), h: s.layout.height.to_f32() }
             // This grows with the zoom by itself.
             min: .Some(ui.app.Size { w: 820.0, h: 460.0 })
         }
@@ -2784,6 +2790,7 @@ pub fn main() -> u8 {
         let _ = see_system(mut s, true, mut front, mut theme)
         let first = true
         let mouse = FieldMouse {}
+        let last_size: (u64, u64) = (0, 0)
         let zoom: u64 = 100
         let font = ""
         let running = true
@@ -2824,7 +2831,8 @@ pub fn main() -> u8 {
                 let _ = r.with_window(ui.app.MAIN, { mut w => s.load_font(mut w) })
                 r.invalidate(ui.app.MAIN)
             }
-            if s.choices.zoom != zoom {
+            let zoom_changed = s.choices.zoom != zoom
+            if zoom_changed {
                 zoom = s.choices.zoom
                 let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.set_ui_scale(zoom * 10) })
                 r.invalidate(ui.app.MAIN)
@@ -2850,6 +2858,13 @@ pub fn main() -> u8 {
             if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
             let mono = s.mono()
             let _ = r.with_window(ui.app.MAIN, { mut w => s.letter_w = w.measure_text("00000000000000000000", mono.size_pt, mono.face, "") / 20.0 })
+            // WindowInfo is in zoomed UI units. The initial size uses display points.
+            let size = (std.f32.round(info.w * s.zoom()).to_u64(), std.f32.round(info.h * s.zoom()).to_u64())
+            if !zoom_changed && size != last_size && size.0 >= 820 && size.1 >= 460 {
+                // Changing the declared initial size mid-session resizes the live window.
+                if last_size.0 != 0 { s.pending_size = .Some(size) }
+                last_size = size
+            }
             s.room_w = info.w
             if s.fit() { r.invalidate(ui.app.MAIN) }
         }

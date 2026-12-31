@@ -23,6 +23,14 @@ test "the layout is kept" {
         assert layout_in("/box") == Layout {}
         assert keep_layout("/box", Layout { side: 300.0, split: 0.5 })
         assert layout_in("/box") == Layout { side: 300.0, split: 0.5 }
+        let panes = Layout { side: 300.0, split: 0.5 }
+        let wide = panes.window(1540, 900)
+        assert keep_layout("/box", wide)
+        assert layout_in("/box") == wide
+        for line in ["300 500", "300 500 819 700", "300 500 900 459", "300 500 900 x", "300 500 999999 800"] {
+            std.sys.Fs.write("/box/.layout", std.bytes.of_str(line))?
+            assert layout_in("/box") == panes
+        }
         for bad in ["", "x y", "300", "-1 500", "300 5000", "99999 500"] {
             std.sys.Fs.write("/box/.layout", std.bytes.of_str(bad))?
             assert layout_in("/box") == Layout {}
