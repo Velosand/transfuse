@@ -2,7 +2,7 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.23.1 gives the window the keyboard back after a file dialog on a Mac.
 
 ### Added
 
@@ -34,7 +34,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
-- On a Mac, the window has the keyboard again as soon as a file dialog closes. Before, it could take a click first, so Escape didn't close Share after you saved a file.
+- **0.23.1:** On a Mac, the window has the keyboard again as soon as a file dialog closes. Before, it could take a click first, so Escape didn't close Share after you saved a file.
 - **0.23.0:** Return works in a short body while Wrap long lines is on. Before, the app closed when a new line made the text longer than the rows it had, and what you typed last could be lost.
 - **0.22.1:** Addresses can have letters of any language, such as `https://example.com/سلام?q=日本`. The app encodes them the way browsers do, also in domain names such as `münchen.de`, and also for WebSockets and gRPC. Before, they were sent as they were typed. Some servers answered with 400, and on a Mac such a domain name wasn't found.
 - **0.22.1:** Persian, Arabic and Hebrew are drawn in the right order on Windows and Linux, and their letters are joined. Before, letters could be apart and in reverse, mostly in lines that also had English in them. The Mac was right already.
