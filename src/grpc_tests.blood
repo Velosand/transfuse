@@ -1,0 +1,47 @@
+namespace transfuse
+
+test "grpc wire parser rejects overflowing varints and field number zero" {
+    let over: Vec<u8> = [0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x80u8, 0x02u8]
+    let at: u64 = 0
+    assert varint(over.view_of(), mut at) is .None
+    let max_u64: Vec<u8> = [0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0xffu8, 0x01u8]
+    let at2: u64 = 0
+    assert varint(max_u64.view_of(), mut at2) == .Some(0xffff_ffff_ffff_ffffu64)
+    let zero_field: Vec<u8> = [0x00u8, 0x01u8]
+    assert parts(zero_field.view_of()) is .None
+}
+
+test "grpc show rejects packed varint spilling past length prefix and short map message" {
+    let api = Api {}
+    api.shapes.push(MsgType {
+        name: ".m.Msg"
+        slots: [Slot { name: "nums", json: "nums", num: 1, kind: 5, many: true }]
+    })
+    // Field 1, wire 2 (packed), length 1, byte 0x80 (unterminated inside prefix), followed by byte 0x01 outside prefix.
+    let bad_packed: Vec<u8> = [0x0au8, 0x01u8, 0x80u8, 0x01u8]
+    assert api.show(".m.Msg", bad_packed.view_of()) is .None
+
+    let api2 = Api {}
+    api2.shapes.push(MsgType { name: ".m.BadMap", slots: [Slot { name: "key", json: "key", num: 1, kind: 9 }], map: true })
+    api2.shapes.push(MsgType { name: ".m.Holder", slots: [Slot { name: "m", json: "m", num: 1, kind: 11, many: true, of: ".m.BadMap" }] })
+    // Field 1 (len 2): field 1 string ""
+    let msg: Vec<u8> = [0x0au8, 0x02u8, 0x0au8, 0x00u8]
+    assert api2.show(".m.Holder", msg.view_of()) is .None
+}
+
+test "grpc learn_shape bounds nested message recursion" {
+    let nested = std.bytes.Bytes.new()
+    put_bytes(mut nested, 1, std.bytes.of_str("Leaf"))
+    for _ in 0..70u64 {
+        let outer = std.bytes.Bytes.new()
+        put_bytes(mut outer, 1, std.bytes.of_str("Wrap"))
+        put_bytes(mut outer, 3, nested.view_of())
+        nested = outer
+    }
+    let fdp = std.bytes.Bytes.new()
+    put_bytes(mut fdp, 1, std.bytes.of_str("deep.proto"))
+    put_bytes(mut fdp, 4, nested.view_of())
+    let api = Api {}
+    api.learn(fdp.view_of())
+    assert api.shapes.len() <= DEEP + 2
+}
