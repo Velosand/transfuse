@@ -231,4 +231,19 @@ test -f "$HOME/team é/.view" || fail 'taking the settings to another folder'
 sleep .4; shot folder
 xdotool key --clearmodifiers alt+F4
 wait_for closed || fail 'closing after restoring'
+
+# The window opens with the size it had.
+open_again() { "$app" & pid=$!; wait_for xdotool search --onlyvisible --name '^Transfuse$'; win=$(xdotool search --onlyvisible --name '^Transfuse$' | head -1); sleep 1.5; }
+size() { xdotool getwindowgeometry --shell "$win" | grep -E 'WIDTH|HEIGHT' | xargs; }
+open_again
+first=$(size)
+xdotool windowsize "$win" 950 610; sleep 1.5
+sized=$(size)
+xdotool windowactivate --sync "$win"; xdotool key --clearmodifiers alt+F4
+wait_for closed || fail 'closing after resizing'
+open_again
+echo "Window: $first, then $sized, and opened again $(size). Kept: $(cat "$HOME/team é/.layout")"
+[ "$first" != "$sized" ] && [ "$sized" = "$(size)" ] || fail 'remembering the size of the window'
+xdotool windowactivate --sync "$win"; xdotool key --clearmodifiers alt+F4
+wait_for closed || fail 'closing the last time'
 echo "RESULT everything worked"

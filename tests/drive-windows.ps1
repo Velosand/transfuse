@@ -11,6 +11,10 @@ public static class Win {
     [DllImport("user32.dll")] public static extern void mouse_event(uint f, uint x, uint y, int d, UIntPtr e);
     [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
+    public struct R { public int X, Y, X2, Y2; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr w, out R r);
+    [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr w, int x, int y, int width, int height, bool paint);
+    public static string Size(IntPtr w) { R r; GetWindowRect(w, out r); return (r.X2 - r.X) + " x " + (r.Y2 - r.Y); }
     [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern int GetClassName(IntPtr w, System.Text.StringBuilder s, int n);
     // Whether the window in front is one of the system's dialogs.
@@ -275,4 +279,22 @@ if (!(WaitFor { (Test-Path "$box\.folder") -and (Test-Path "$desk\.view") })) { 
 Start-Sleep -Milliseconds 500; Shot folder
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing after restoring' }
+
+# The window opens with the size it had.
+function OpenAgain {
+    $script:p = Start-Process $App -PassThru
+    [void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 }); Start-Sleep 2; Front
+}
+OpenAgain
+$first = [Win]::Size($p.MainWindowHandle)
+[void][Win]::MoveWindow($p.MainWindowHandle, 20, 20, 900, 600, $true); Start-Sleep -Milliseconds 1500
+$sized = [Win]::Size($p.MainWindowHandle)
+Keys '%{F4}'
+if (!(WaitFor { $p.HasExited })) { Fail 'closing after resizing' }
+OpenAgain
+$again = [Win]::Size($p.MainWindowHandle)
+Write-Host "Window: $first, then $sized, and opened again $again. Kept: $(Get-Content "$desk\.layout")"
+if ($first -eq $sized -or $sized -ne $again) { Fail 'remembering the size of the window' }
+Keys '%{F4}'
+if (!(WaitFor { $p.HasExited })) { Fail 'closing the last time' }
 'RESULT everything worked'
