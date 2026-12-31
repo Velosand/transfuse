@@ -1,0 +1,37 @@
+/// The sign-in that a folder has for all of its requests. It is a header line in a file in that folder,
+/// and a request uses the closest one unless it has its own.
+namespace transfuse
+
+priv const SIGN: str = ".sign-in"
+
+/// The sign-in of the folder `dir` itself, or nothing.
+pub fn folder_sign(folder: str, dir: str) -> str needs { std.sys.Fs } {
+    let text = (read_text(std.path.join(folder, "$dir/$SIGN")) ?? "").trim_end().clone()
+    if sign_in_of(text).0 is .None { "" } else { text.lines()[0].clone() }
+}
+
+/// Says whether that worked. Without a sign-in, the file goes.
+pub fn keep_folder_sign(folder: str, dir: str, text: str) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(folder, "$dir/$SIGN")
+    if !text.is_empty() { return keep_private(path, "$text\n") }
+    let _ = try std.sys.Fs.remove(path)
+    !(std.sys.Fs.exists(path) catch { _ => true })
+}
+
+/// The folder whose sign-in is for the request `name`, and that sign-in.
+pub fn sign_around(folder: str, name: str) -> Option<(str, str)> needs { std.sys.Fs } {
+    let dirs = folders_of(name)
+    for i in 0..dirs.len() {
+        let dir = dirs[dirs.len() - 1 - i].clone()
+        let text = folder_sign(folder, dir)
+        if !text.is_empty() { return .Some((dir, text)) }
+    }
+    .None
+}
+
+/// The request with the sign-in of its folder, if it has none itself.
+fn signed_around(folder: str, name: str, r: Request) -> Request needs { std.sys.Fs } {
+    if !(sign_in_of(r.headers).0 is .None) || has_note(r.headers, NO_SIGN_IN) { return r.clone() }
+    let .Some((_, text)) = sign_around(folder, name) else { return r.clone() }
+    Request { headers: if r.headers.is_empty() { text } else { "$text\n${r.headers}" }, ..r.clone() }
+}

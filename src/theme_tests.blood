@@ -62,3 +62,14 @@ test "keys that the app can't use are refused" {
     let name = transfuse.COMMAND
     assert transfuse.Chord { ch: 'n', shift: true }.text() == "$name-Shift-N" && transfuse.CHORDS[3].text() == "$name-comma" && transfuse.CHORDS[5].text() == "$name-minus"
 }
+
+test "new shortcuts don't take keys that the user gave to something else" {
+    provide { std.sys.MemFs } {
+        transfuse.replace_file("/box/.view", "keys new d\nkeys save shift d\n")?
+        let got = transfuse.choices_in("/box").chords
+        assert got[1] == transfuse.Chord { ch: 'd' } && got[2] == transfuse.Chord { ch: 'd', shift: true }
+        // Duplicate would be on D. It gets free ones.
+        assert got[8] == transfuse.Chord { ch: 'b', shift: true } && got[9] == transfuse.CHORDS[9]
+        for i in 0..transfuse.DEEDS.len() { assert transfuse.taken_by(got, got[i], i) is .None }
+    }
+}

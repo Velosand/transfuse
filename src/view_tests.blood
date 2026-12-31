@@ -1,21 +1,21 @@
 /// Drives the real window's drawing with pointer and key events, without a screen.
 namespace transfuse.app
 
-priv struct Rig { s: App, w: ui.Scene<Msg>, sh: ui.FakeShell }
+struct Rig { s: App, w: ui.Scene<Msg>, sh: ui.FakeShell }
 
 /// Holds the messages an event gives, to pass on once it is over.
 priv struct Said { app: App, msgs: Vec<Msg> = [] }
 
-priv fn rig() -> Rig needs { std.sys.Fs } {
+fn rig() -> Rig needs { std.sys.Fs } {
     let r = Rig { s: App.start("/box"), w: ui.Scene.open<Msg>(2048, 1180.0, 740.0), sh: ui.FakeShell {} }
     r.w.prefer(.Instant)
     r.frame()
     r
 }
 
-priv fn Rig.frame(mut r: Rig) { let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw) }
+fn Rig.frame(mut r: Rig) { let _ = r.w.step_with(r.s, mut r.sh, ui.OutlineText {}, draw) }
 
-priv fn Rig.does(mut r: Rig, ev: ui.Input) needs { std.sys.Fs } {
+fn Rig.does(mut r: Rig, ev: ui.Input) needs { std.sys.Fs } {
     let said: Said = Said { app: std.mem.replace(mut r.s, App {}) }
     r.w.input_with(mut said, ev, { a, mut v => draw(a.app, mut v) }, { mut a, move msg, move cmds =>
         a.msgs.push(move msg)
@@ -27,14 +27,14 @@ priv fn Rig.does(mut r: Rig, ev: ui.Input) needs { std.sys.Fs } {
     r.frame()
 }
 
-priv fn Rig.click(mut r: Rig, x: f32, y: f32) needs { std.sys.Fs } {
+fn Rig.click(mut r: Rig, x: f32, y: f32) needs { std.sys.Fs } {
     r.does(.Move { x, y })
     r.does(.Down { x, y })
     r.does(.Up { x, y })
 }
 
 /// Shows a group of the settings.
-priv fn Rig.group(mut r: Rig, name: str) needs { std.sys.Fs } {
+fn Rig.group(mut r: Rig, name: str) needs { std.sys.Fs } {
     r.w.invalidate()
     r.frame()
     r.does(.Activate { id: pop_id("settings").child("both").child("groups").child(name) })
@@ -42,28 +42,28 @@ priv fn Rig.group(mut r: Rig, name: str) needs { std.sys.Fs } {
 }
 
 /// Clicks the middle of something. Says whether it is there.
-priv fn Rig.press(mut r: Rig, id: ui.Id) -> bool needs { std.sys.Fs } {
+fn Rig.press(mut r: Rig, id: ui.Id) -> bool needs { std.sys.Fs } {
     let .Some(b) = r.w.rect_of(id) else { return false }
     r.click(b.x + b.w / 2.0, b.y + b.h / 2.0)
     true
 }
 
 /// Turns the wheel over the settings. Only what is in view can be used.
-priv fn Rig.scroll(mut r: Rig, dy: f32) needs { std.sys.Fs } {
+fn Rig.scroll(mut r: Rig, dy: f32) needs { std.sys.Fs } {
     r.does(.Move { x: 600.0, y: 300.0 })
     r.does(.Wheel { x: 600.0, y: 300.0, dy, precise: true })
 }
 
 /// Opens a tab of the request. Where it is depends on the system.
-priv fn Rig.tab(mut r: Rig, key: str) needs { std.sys.Fs } {
+fn Rig.tab(mut r: Rig, key: str) needs { std.sys.Fs } {
     r.does(.Activate { id: root_id().child("main").child("panes").child("ask").child("bar").child(key) })
 }
 
-priv fn Rig.answer(mut r: Rig, key: str) needs { std.sys.Fs } {
+fn Rig.answer(mut r: Rig, key: str) needs { std.sys.Fs } {
     r.does(.Activate { id: root_id().child("main").child("panes").child("answer").child("bar").child(key) })
 }
 
-priv fn Rig.type_text(mut r: Rig, text: str) needs { std.sys.Fs } { r.does(.Commit { text: text.clone() }) }
+fn Rig.type_text(mut r: Rig, text: str) needs { std.sys.Fs } { r.does(.Commit { text: text.clone() }) }
 
 test "the mouse and the keyboard work every part of the window" {
     provide { std.sys.MemFs } {
@@ -1112,7 +1112,7 @@ test "the requests can be in another folder" {
 }
 
 /// Clicks Change. The app asks for the focus with a command, which nothing here carries out.
-priv fn Rig.change(mut r: Rig, i: u64) needs { std.sys.Fs } {
+fn Rig.change(mut r: Rig, i: u64) needs { std.sys.Fs } {
     r.does(.Activate { id: r.s.change_id(i) })
     r.does(.Focus { id: r.s.change_id(i) })
 }
@@ -1132,15 +1132,15 @@ test "the keys of an action are changed in the settings" {
         assert r.s.catching == .Some(1) && r.s.refused == "${transfuse.COMMAND}-S is for Save."
         r.does(.Key { key: .Char { ch: 'v' }, mods: cmd })
         assert r.s.refused.contains("editing text")
-        r.type_text("k")
+        r.type_text("u")
         assert r.s.refused.starts_with("Hold ")
-        r.does(.Key { key: .Char { ch: 'k' }, mods: cmd })
-        assert r.s.catching is .None && r.s.choices.chords[1] == transfuse.Chord { ch: 'k' } && r.s.settings
+        r.does(.Key { key: .Char { ch: 'u' }, mods: cmd })
+        assert r.s.catching is .None && r.s.choices.chords[1] == transfuse.Chord { ch: 'u' } && r.s.settings
         // The old keys do nothing now, and the new ones do.
         r.does(.Key { key: .Char { ch: 'n' }, mods: cmd })
         assert r.s.settings
-        r.does(.Key { key: .Char { ch: 'k' }, mods: cmd })
-        assert !r.s.settings && App.start("/box").choices.chords[1] == transfuse.Chord { ch: 'k' }
+        r.does(.Key { key: .Char { ch: 'u' }, mods: cmd })
+        assert !r.s.settings && App.start("/box").choices.chords[1] == transfuse.Chord { ch: 'u' }
 
         // Escape only stops the waiting, and so does a click on something else.
         tell(mut r.s, .Settings)
@@ -1309,13 +1309,13 @@ priv fn page() -> ui.Id { pop_id("sharing").child("all") }
 priv fn box_at(i: u64) -> ui.Id { page().index(i).child("text").child("tick") }
 
 /// Draws again, and says whether something is on the page.
-priv fn Rig.has(mut r: Rig, id: ui.Id) -> bool {
+fn Rig.has(mut r: Rig, id: ui.Id) -> bool {
     r.w.invalidate()
     r.frame()
     r.w.rect_of(id) is .Some(_)
 }
 
-priv fn Rig.tick(mut r: Rig, i: u64) needs { std.sys.Fs } {
+fn Rig.tick(mut r: Rig, i: u64) needs { std.sys.Fs } {
     if r.w.rect_of(box_at(i)) is .Some(b) { r.click(b.x + 8.0, b.y + b.h / 2.0) }
 }
 

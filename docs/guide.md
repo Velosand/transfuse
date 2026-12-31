@@ -12,6 +12,10 @@ On Windows and Linux, press Ctrl instead of Command.
 | Command-N | Starts a new request |
 | Command-S | Saves now. Changes to a saved request are also saved by themselves. |
 | Command-F | [Finds text](#find-text) in the reply or in the request |
+| Command-D | [Duplicates the request](#duplicate-or-delete-a-request) |
+| Command-L | Goes to the address |
+| Command-K | Goes to Search. Return opens the first request it finds. |
+| Command-J, Command-Shift-J | Opens the next or the previous request |
 | Command-comma | Opens Settings |
 | Command-plus, Command-minus | Zooms in and out |
 | Command-0 | Zooms back to 100% |
@@ -35,7 +39,19 @@ Return in the address always sends.
 2. To start a new request in a folder, click `+` beside the folder.
 3. To find a request, type part of its name, folder or address in Search.
 
-Folders are real folders in `~/Transfuse`. To rename, move or delete a whole folder, do it in Finder or your file manager, then open Transfuse again.
+Click the three dots beside a folder to change it:
+
+- **Rename or move:** type another name and click Rename. A `/` puts it into another folder, such as `Shop/Orders`. Its variables, sign-in and requests move along.
+- **Sign-in:** choose one for all requests in the folder. See [One sign-in for a folder](#one-sign-in-for-a-folder).
+- **Delete folder:** click it twice.
+
+Folders are real folders in `~/Transfuse`. You can also change them in Finder or your file manager, then open Transfuse again.
+
+## Duplicate or delete a request
+
+- **Duplicate:** click More at the top and choose Duplicate, or press Command-D. The copy is in the same folder. Type its new name.
+- **Delete:** click Delete twice.
+- **Undo:** after you delete a request or a folder, click Undo at the bottom of the list. Only the last one comes back, and only until you close the app.
 
 ## History
 
@@ -49,7 +65,7 @@ The history is one file on your computer, `~/Transfuse/.history`, in plain text.
 
 When a server sets a cookie, Transfuse keeps it and sends it back to that server with your next requests. This also works in a run of a folder, so a request that signs in can come first.
 
-1. To remove all cookies, open Settings and click Clear beside Cookies.
+1. To see the cookies, open Settings and click Network. Click `×` beside one to remove it, or Clear to remove all of them.
 2. To stop keeping cookies, turn off the switch. This also removes them.
 3. To send a cookie of your own, add a `Cookie` header to the request. Then only that one is sent, and cookies from the reply aren't kept.
 
@@ -301,7 +317,18 @@ Under a reply, choose how to show it. The request isn't sent again.
 - **Raw** is the text as the server sent it.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
 
+To see only a part of a JSON reply, type its path in Filter, beside these three:
+
+- `users[0].name` is the name of the first user.
+- `users[].name` is a list with the name of every user. Users without a name are left out.
+
+The filter stays when you send again. Clear it to see all of the reply.
+
 Copy takes what you see. Save always keeps the exact bytes that came. Your choice stays until you open another request. Replies from gRPC, WebSockets and event streams don't have this.
+
+## See where the time went
+
+Click the time above the reply. A line shows how long each part took: finding the address of the server (DNS), the connection, its encryption, waiting for the first byte, and the download. After a redirect, the time of the requests before it comes first. Click the time again to hide the line.
 
 ## Find text
 
@@ -336,7 +363,7 @@ The tab shows the address, every header and the body, with the values of `{{name
 
 **Passwords and tokens are hidden,** so you can share a picture of it. Transfuse goes by the name of a header, a cookie, a part of the address or a field in the body, such as `Authorization` or `password`. A secret under another name is shown, so look before you share. A `{{name}}` that has no value stays as it is, because that is often the mistake.
 
-WebSockets, gRPC calls and runs of a folder don't have this tab. To get the values as well, click Copy as curl.
+WebSockets, gRPC calls and runs of a folder don't have this tab. To get the values as well, click More and choose Copy as curl.
 
 ## Check a reply
 
@@ -500,6 +527,8 @@ The menu in the Body tab chooses the kind of body:
 - **File:** the whole body is one file.
 - **GraphQL:** a query, and its variables as JSON. See [GraphQL](#graphql).
 
+To lay out JSON in the body, click Format. It keeps `{{names}}` and doesn't change any value. Undo takes it back.
+
 Only the path of a file is saved, so the file has to stay where it is. In the `.http` file, a form with files has one row a line, such as `name=Ada` or `photo=@/Users/ada/cat.png`. A body from a file is `< /Users/ada/cat.png`.
 
 ## GraphQL
@@ -517,7 +546,29 @@ In the `.http` file, the body is the JSON that is sent, and the line `# @graphql
 
 To make a request from a command, paste it into the address. It starts a new request, and the one that was open stays as it is. The app lists anything it left out. Files are always left out, so choose them again under Body.
 
-To copy a request as a command, click Copy as curl at the top. The command has the values of your environment and your sign-in in it, so check it for passwords and tokens before you share it. If an OAuth 2.0 sign-in has no token yet, the command says `TOKEN` in its place. The command is for Bash and similar shells. On Windows, use it in Git Bash or WSL.
+To copy a request as a command, click More at the top and choose Copy as curl. The command has the values of your environment and your sign-in in it, so check it for passwords and tokens before you share it. If an OAuth 2.0 sign-in has no token yet, the command says `TOKEN` in its place. The command is for Bash and similar shells. On Windows, use it in Git Bash or WSL.
+
+## Copy as JavaScript or Python
+
+Click More at the top and choose Copy as JavaScript or Copy as Python. The code has your values and your sign-in in it, like a copied curl command.
+
+- **JavaScript** uses `fetch`. A form with files or a body from a file needs Node.
+- **Python** uses the `requests` package.
+
+If the language can't do something, such as an AWS signature, a comment at the top says so.
+
+## Certificates and redirects of one request
+
+A server on your own computer often has a certificate that nobody else trusts. The reply then shows an error about the certificate.
+
+1. Click Send without checking it, under the error. You can also click More at the top and choose Don't check certificates.
+2. To check again, click More and choose Check certificates.
+
+This is only for the open request, and a line above the reply reminds you of it. Without the check, someone between you and the server could read and change what you send, so use it only for servers you know. A request that you import never brings this with it.
+
+To see a redirect in place of the page it leads to, click More and choose Don't follow redirects.
+
+Both are kept with the request, as the lines `# @insecure` and `# @no-redirect` among its headers. WebSockets and gRPC don't have them.
 
 ## WebSockets
 
@@ -577,7 +628,18 @@ In a run of a folder, on the command line and from an AI tool, a stream that doe
 3. Use the value in an address, header or body as `{{host}}`.
 4. To switch, choose another environment from the same menu.
 
-Values are filled in when you send. The saved request keeps `{{host}}`. If an address or a header uses a name without a value, the request isn't sent and the app says which name it is.
+When you type `{{`, the app lists the names that fit, with their values. Press Return or Tab to take one, or click it. The values of names such as `password` or `token` aren't shown.
+
+Values are filled in when you send. The saved request keeps `{{host}}`. If an address or a header uses a name without a value, the request isn't sent and the app says which name it is. A body is sent as it is, because brackets can be a part of it, and the app says so above the reply.
+
+The app makes these values itself. They have the same names as in Postman, and each place gets a new one every time you send:
+
+| Name | Value |
+|---|---|
+| `{{$guid}}`, `{{$randomUUID}}` | A random ID, such as `6f1c2a3e-9b4d-4e8f-a1b2-c3d4e5f60718` |
+| `{{$timestamp}}` | The seconds since 1970 |
+| `{{$isoTimestamp}}` | The date and time, such as `2026-12-31T09:30:00.000Z` |
+| `{{$randomInt}}` | A number from 0 to 1000 |
 
 A folder can have values of its own, and so can all requests together. Choose which ones to edit in the Variables tab. If a name has more than one value, the closest one is used, in this order:
 
@@ -611,6 +673,20 @@ The token is used until it runs out, and is then renewed. To get a new one soone
 On Windows, NTLM is sent as Negotiate, because the curl of newer Windows has no NTLM of its own. A server that accepts only NTLM, and not Negotiate, refuses it.
 
 If a service needs more settings, add them to the line in Headers, such as `audience=https://api.example.com`.
+
+### One sign-in for a folder
+
+1. Click the three dots beside the folder.
+2. Choose the kind of sign-in and fill in the fields.
+
+Every request in the folder and in the folders inside it now signs in this way.
+
+- **A request with a sign-in of its own** uses that one.
+- **A request that shouldn't sign in:** open its Auth tab and choose No sign-in. To use the one of the folder again, choose Like the folder in the same menu.
+- **Two folders with a sign-in:** the closest one is used.
+- **AI tools:** a request that an AI tool saves in the folder doesn't use its sign-in.
+
+It is kept in the file `.sign-in` in that folder, as plain text. Don't share that file if a token is typed into it. A value such as `{{token}}` keeps the token out of it.
 
 ## Size and memory
 
@@ -743,7 +819,7 @@ The code of both sides is in [src/update.blood](../src/update.blood) and [update
 - Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are [cookies](#cookies), the password of a [proxy](#proxy) and the passphrase of a [client certificate](#client-certificates).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.
-- Redirects are followed for GET, HEAD and POST. Other methods show the redirect, and so do hosts with a client certificate.
+- Redirects are followed for GET, HEAD and POST, unless you [turn that off](#certificates-and-redirects-of-one-request). Other methods show the redirect, and so do hosts with a client certificate.
 - Copy as curl leaves out the cookies and the proxy.
 - A reply can be up to 256 MB. Text can be in UTF-8 or in the encoding that the server names, such as `windows-1256`. Replies that aren't text are only shown as [bytes](#look-at-a-reply-in-another-way). To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.

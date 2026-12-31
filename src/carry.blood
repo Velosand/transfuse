@@ -55,7 +55,8 @@ pub fn with_rule(headers: str, i: u64, rule: Option<Rule>) -> str {
 /// The request without rules, for one that comes from someone else. Its rules could change where other requests go.
 fn without_rules(r: Request) -> Request {
     let out: Vec<str> = []
-    for line in r.headers.lines() { if !line.starts_with(SET) { out.push(line.clone()) } }
+    // The same goes for one that takes any certificate.
+    for line in r.headers.lines() { if !line.starts_with(SET) && line.trim() != INSECURE { out.push(line.clone()) } }
     // A line break in an address would become a header in the file.
     Request { url: r.url.replace("\r", "").replace("\n", ""), headers: std.text.join(out, "\n"), ..r.clone() }
 }
@@ -106,6 +107,45 @@ priv fn dig(v: std.json.Value, path: str) -> Option<str> {
     let end = std.num.min(path.find(".") ?? path.len(), path.find("[") ?? path.len())
     let rest = after_dot(path, end)
     if v.get_view(path[0..end].trim()) is .Some(item) { dig(item, rest) } else { .None }
+}
+
+/// The part of a JSON reply at a path, as JSON. `users[].name` has the name of every user.
+pub fn part_of(v: std.json.Value, path: str) -> Option<str> {
+    let path = path.trim().clone()
+    // Some people know the form with a dollar sign from other apps.
+    if path.starts_with("$$") { path = path[1..path.len()].clone() }
+    if path.starts_with(".") { path = path[1..path.len()].clone() }
+    let out = ""
+    if dig_into(v, path, mut out) { .Some(out) } else { .None }
+}
+
+priv fn dig_into(v: std.json.Value, path: str, mut out: str) -> bool {
+    if path.is_empty() { out.push(v.encode()); return true }
+    if path.starts_with("[") {
+        let end = path.find("]") ?? 0
+        if end == 0 { return false }
+        let which = path[1..end].trim().clone()
+        let rest = after_dot(path, end + 1)
+        if !which.is_empty() && which != "*" {
+            let i: Option<u64> = try std.num.parse_u64(which)
+            let .Some(i) = i else { return false }
+            return if v.at_view(i) is .Some(item) { dig_into(item, rest, mut out) } else { false }
+        }
+        if !v.is_array() { return false }
+        let i: u64 = 0
+        let first = true
+        out.push("[")
+        while v.at_view(i) is .Some(item) {
+            let one = ""
+            // One without it is left out.
+            if dig_into(item, rest, mut one) { if !first { out.push(",") }; first = false; out.push(one) }
+            i += 1
+        }
+        out.push("]")
+        return true
+    }
+    let end = std.num.min(path.find(".") ?? path.len(), path.find("[") ?? path.len())
+    if v.get_view(path[0..end].trim()) is .Some(item) { dig_into(item, after_dot(path, end), mut out) } else { false }
 }
 
 /// The path from `at` on, without the dot it starts with.

@@ -39,7 +39,7 @@ pub const COLOURS: [str; 6] = ["Red", "Orange", "Green", "Blue", "Purple", "Grey
 /// What the user chose for the window, in the file `.view`. `colour` is a place in `COLOURS`, and `chords` are the keys for `DEEDS`.
 /// An empty `font` is the built-in one.
 @derive(Eq)
-pub struct Choices { zoom: u64 = 100, text: u64 = 125, colour: u64 = 0, font: str = "", chords: [Chord; 8] = CHORDS
+pub struct Choices { zoom: u64 = 100, text: u64 = 125, colour: u64 = 0, font: str = "", chords: [Chord; 13] = CHORDS
     /// Whether long lines are wrapped, lines have numbers and JSON in replies is laid out, and one of the `INDENTS`.
     wrap: bool = false, numbers: bool = true, laid: bool = true, indent: u64 = 2
     /// A colour of the user's own, which is in use if `colour` is `OWN`.
@@ -91,6 +91,7 @@ pub fn step(list: [u64], now: u64, up: bool) -> u64 {
 
 pub fn choices_in(folder: str) -> Choices needs { std.sys.Fs } {
     let s = Choices {}
+    let given: Vec<u64> = []
     for line in (read_text(std.path.join(folder, VIEW)) ?? "").lines() {
         let line = line.trim()
         for n in ZOOMS { if line == "zoom $n" { s.zoom = n } }
@@ -104,12 +105,11 @@ pub fn choices_in(folder: str) -> Choices needs { std.sys.Fs } {
         if line.starts_with("font ") { s.font = line["font ".len()..line.len()].trim().clone() }
         for i in 0..DEEDS.len() {
             let start = "keys ${DEED_WORDS[i]} "
-            if line.starts_with(start) && chord_in(line[start.len()..line.len()]) is .Some(c) { s.chords[i] = c }
+            if line.starts_with(start) && chord_in(line[start.len()..line.len()]) is .Some(c) { s.chords[i] = c; given.push(i) }
         }
     }
     if s.colour == OWN && s.own is .None { s.colour = 0 }
-    // Whoever gave these keys to something else before the app could find text keeps that.
-    if taken_by(s.chords, s.chords[7], 7) is .Some(_) { s.chords[7] = Chord { ch: 'f', shift: true } }
+    settle(mut s.chords, given)
     // Someone can write the same keys twice in the file. Then one of the two would do nothing.
     for i in 0..DEEDS.len() { if taken_by(s.chords, s.chords[i], i) is .Some(_) { s.chords = CHORDS; break } }
     s

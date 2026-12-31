@@ -15,7 +15,7 @@ test "a connection for gRPC that fails says why" {
 }
 
 /// Runs the window's loop until the reply, the messages or the error hold a text.
-priv fn heard_back(mut s: App, mut w: Option<transfuse.Rpc>, text: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Stdio } {
+priv fn heard_back(mut s: App, mut w: Option<transfuse.Rpc>, text: str) -> bool needs { std.sys.Fs, std.sys.Process, std.sys.Random, std.sys.Clock, std.sys.Stdio } {
     let end = transfuse.now_ms() + 8_000
     while transfuse.now_ms() < end {
         let _ = phone(mut s, mut w, "")

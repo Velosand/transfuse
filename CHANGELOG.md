@@ -2,10 +2,25 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters. 0.25.0 adds many small helpers: duplicate, undo, suggestions for names, a filter for replies, one sign-in for a folder, and copying as JavaScript or Python.
 
 ### Added
 
+- **0.25.0:** Requests can be duplicated. Click More at the top and choose Duplicate, or press Command-D, or Ctrl-D on Windows and Linux. Before, you had to make a new request and copy each part into it.
+- **0.25.0:** New shortcuts. Command-L goes to the address, Command-K to Search, and Command-J and Command-Shift-J to the next and the previous request. Return in Search opens the first request it finds. If you gave these keys to something else, that stays. Before, all of this needed the mouse.
+- **0.25.0:** Requests to servers with a certificate that nobody trusts, such as one on your own computer. Click Send without checking it under the error. It is only for that request, and a line above the reply reminds you. Before, such a request always failed.
+- **0.25.0:** Redirects can be shown in place of being followed, for one request. Click More and choose Don't follow redirects. Before, GET, HEAD and POST always followed them.
+- **0.25.0:** Values that the app makes itself: `{{$guid}}`, `{{$randomUUID}}`, `{{$timestamp}}`, `{{$isoTimestamp}}` and `{{$randomInt}}`, with the same names as in Postman. Before, an imported request with one of these wasn't sent.
+- **0.25.0:** A line above the reply says if a `{{name}}` in the body had no value. Before, the name was sent as it is, and nothing said so.
+- **0.25.0:** Format lays out the JSON in a body, and keeps `{{names}}` in it. Before, only replies were laid out.
+- **0.25.0:** Folders can be renamed, moved and deleted in the app. Click the three dots beside a folder. Before, that only worked in Finder or another file manager.
+- **0.25.0:** Undo for a deleted request or folder, at the bottom of the list. Before, it was gone.
+- **0.25.0:** One sign-in for all requests of a folder, behind the same three dots. A request with a sign-in of its own keeps that. Before, each request needed its own.
+- **0.25.0:** A filter for JSON replies. Type a path such as `users[].name` under the reply to see only that part. Before, you had to look for it in the whole reply.
+- **0.25.0:** Suggestions for names. Type `{{` in the address, the headers or the body to see the names that fit, with their values. Before, you had to know them.
+- **0.25.0:** Click the time above a reply to see its parts: DNS, connection, encryption, waiting and download. Before, there was only the total.
+- **0.25.0:** Copy as JavaScript and Copy as Python, under More. Before, a request could only be copied as a curl command.
+- **0.25.0:** Settings lists the cookies, and each can be removed by itself. Before, you could only clear all of them.
 - **0.24.0:** Replies stay when you open another request. Go back, and the last reply is there, with its headers, what was sent and its checks, until you close the app. Before, opening another request threw the reply away, so to copy a token or an ID from it you had to send the request again.
 - **0.24.0:** Several parameters can be pasted at once. Paste `page=1&limit=20`, one `name: value` a line or two columns of a spreadsheet into an empty Name box under Query or in a form, and each gets its own row. Copy all copies the rows. Before, everything went into the one box.
 - **0.23.0:** Search in the reply and in the request. Press Command-F, or Ctrl-F on Windows and Linux, and type. The app marks every hit and shows how many there are. Return goes to the next one and Shift-Return to the one before. Before, there was no way to find text in a long reply other than reading it.
@@ -26,6 +41,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Changed
 
+- **0.25.0:** Copy as curl is in the new More menu at the top. Before, it was a button of its own.
 - **0.24.0:** If a `{{name}}` has no value, and another request saves it from its reply, the message names that request. Before, it only said to add the value under Variables.
 - **0.23.0:** On a Mac, the system unpacks zip files when you import a Postman backup or restore one of your own. The app no longer carries its own code for that, which makes it 33 KB smaller.
 - **0.23.0:** Settings that are on or off have a switch, and "Look for updates" is now called "Look for updates automatically". Before, a button said "Turn off" or "Turn on".

@@ -130,6 +130,9 @@ fn pick_id(pick: Pick) -> ui.Id {
         .Env => main.child("top").child("title").child("pick").child("env")
         .Auth => main.child("panes").child("ask").child("auth").child("kind").child("pick").child("which")
         .Grant => main.child("panes").child("ask").child("auth").child("grant").child("which")
+        .More => main.child("top").child("title").child("extra").child("more")
+        .FolderAuth => pop_id("about").child("page").child("all").child("kind").child("which")
+        .FolderGrant => pop_id("about").child("page").child("all").child("grant").child("which")
         .Shape => main.child("panes").child("ask").child("body").child("kind").child("which")
         .Op => main.child("panes").child("ask").child("body").child("kind").child("op")
         .Call => main.child("panes").child("ask").child("body").child("say").child("method")
@@ -206,15 +209,26 @@ priv fn seek_bar(s: App, mut v: ui.View<Msg>, side: Which, w: f32) -> f32 {
     36.0
 }
 
+/// Where the text of the request is.
+fn pane_id(which: Which) -> ui.Id {
+    let ask = root_id().child("main").child("panes").child("ask")
+    match which { .Headers => ask.child("code"), .Graph => ask.child("body").child("query").child("code"), _ => ask.child("body").child("code") }
+}
+
 /// How wide the request is. With another zoom, the letters are a little wider or narrower.
 fn App.ask_w(s: App, w: f32) -> f32 { std.num.max(s.layout.ask_in(w), if s.choices.zoom == 100 { 346.0 } else { 354.0 }) }
 
 fn draw(s: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         window(s, mut v)
-        if s.settings { settings(s, mut v) } else if s.sharing is .Some(x) { sharing(s, x, mut v) }
+        if s.settings { settings(s, mut v) } else if s.sharing is .Some(x) { sharing(s, x, mut v) } else if s.about is .Some(x) { about(s, x, mut v) }
     }
-    if !s.settings && s.sharing is .None { deed_keys(s, mut v) }
+    if !s.settings && s.sharing is .None && s.about is .None { deed_keys(s, mut v) }
+    menu_keys(s, mut v)
+}
+
+/// The keys that move through an open menu.
+priv fn menu_keys(s: App, mut v: ui.View<Msg>) {
     if s.menu is .Some(pick) {
         let last = s.options(pick).0.len() - 1
         v.key(.Up, ui.Mods {}, .Mark(if s.mark == 0 { 0 } else { s.mark - 1 }))
@@ -255,7 +269,7 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                         tab(p, mut v, "checks", "Checks", .Checks, ask, room)
                     }
                     let tall = tall - seek_bar(s, mut v, .Body, half)
-                    if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono()) }
+                    if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono(), s.hint) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
                 let near = if main_w - half - 1.0 < 290.0 { 3.0 } else if main_w - half - 1.0 < TIGHT { 6.0 } else { 10.0 }
@@ -276,8 +290,15 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                     // The Checks tab has all of them.
                     if miss.len() > 5 { let more = miss.len() - 4; miss = miss.slice(0, 4); miss.push("And $more more") }
                     for i in 0..miss.len() { v.text_box("miss$i", miss[i], .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
+                    let calm = s.run.dir.is_empty() && !s.imported
+                    let warn: Vec<str> = []
+                    if calm && !s.on_socket() && !s.on_rpc() && transfuse.has_note(s.headers.text, transfuse.INSECURE) { warn.push("Certificates aren't checked for this request.") }
+                    if calm && !s.sending && s.result is .Some(r) && !r.loose.is_empty() { warn.push("{{${r.loose}}} in the body has no value, so it was sent as it is.") }
+                    for i in 0..warn.len() { v.text_box("warn$i", warn[i], .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.amber)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
+                    let parts = if s.times && calm && !s.sending && s.result is .Some(r) { transfuse.time_parts(r.times, r.micros) } else { "" }
+                    if !parts.is_empty() { v.text_box("times", parts, .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
                     let tall = tall - seek_bar(s, mut v, .Reply, main_w - half - 1.0)
-                    answer(s, mut v, main_w - half - 1.0, tall - miss.len().to_f32() * HINT_H)
+                    answer(s, mut v, main_w - half - 1.0, tall - (miss.len() + warn.len() + if parts.is_empty() { 0 } else { 1 }).to_f32() * HINT_H)
                 }
             }
         }
@@ -286,7 +307,7 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
 
 /// The keys of the shortcuts, and Escape. An open pop-up keeps keys from what is behind it, so it needs them itself.
 priv fn deed_keys(s: App, mut v: ui.View<Msg>) {
-    let deeds: Vec<Msg> = [.Send, .New, .Save, .Settings, .Zoom(.Some(true)), .Zoom(.Some(false)), .Zoom(.None), .LookIn]
+    let deeds: Vec<Msg> = [.Send, .New, .Save, .Settings, .Zoom(.Some(true)), .Zoom(.Some(false)), .Zoom(.None), .LookIn, .Duplicate, .ToUrl, .ToFind, .Step(true), .Step(false)]
     let i: u64 = 0
     for deed in move deeds {
         for c in s.choices.chords[i].ways() { v.key(c.key(), ui.Mods { cmd: true, shift: c.shift }, deed.clone()) }
@@ -356,6 +377,7 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
             border: .Some(rgb(p.edge)), border_w: 1.0, radius: 6.0
         })
         v.field("find", "Search", s.find, ui.FieldSpec { h: .Fixed(28.0), style: find }, { move t => Msg.Find(move t) })
+        if !s.on_past && !s.find.trim().is_empty() { v.on_key(.Enter, ui.Mods {}, .OpenFirst) }
         let hint = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
         if s.on_past {
             v.scroll("past", ui.Box { h: .Fill, gap: 1.0 }) { mut v => past(s, mut v) }
@@ -374,6 +396,13 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
                     link(p, mut v, "change", "Change", .PickFile(.Folder))
                 }
                 if !s.place_trouble.is_empty() { v.text("trouble", s.place_trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+            }
+        }
+        if s.gone is .Some((name, _)) {
+            v.row("gone", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.back)), border: .Some(rgb(p.edge)), border_w: 1.0, radius: 6.0, pad: ui.Insets { left: 8.0, top: 0.0, right: 4.0, bottom: 0.0 } }) }) { mut v =>
+                v.text_box("what", "Deleted ${transfuse.split_name(name).1}", .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                link(p, mut v, "undo", "Undo", .Undo)
+                drop_button(p, mut v, .Forget)
             }
         }
         updates(s, mut v)
@@ -401,7 +430,7 @@ priv fn name_w(s: App, w: f32) -> Option<f32> {
 fn on_bar(s: App, x: f32, y: f32, w: f32) -> bool {
     if y >= SIDE_TOP { return false }
     let side_w = s.layout.side_in(w)
-    if x < side_w || s.settings || s.sharing is .Some(_) { return true }
+    if x < side_w || s.settings || s.sharing is .Some(_) || s.about is .Some(_) { return true }
     // The buttons and the environment are on the right.
     name_w(s, w) is .Some(name) && x > side_w + 14.0 + name && x < w - 530.0 + 40.0
 }
@@ -461,6 +490,7 @@ priv fn popup(s: App, mut v: ui.View<Msg>, key: str, w: f32, h: ui.Sizing, shut:
             v.col("panel", ui.Box { w: .Fixed(wide), h, max_h: room, style: look }) { mut v =>
                 v.describe_dialog()
                 deed_keys(s, mut v)
+                menu_keys(s, mut v)
                 body(mut v)
             }
         }
@@ -650,6 +680,18 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
             if jar is .Some(n) && n > 0 { ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .KeepCookies(true)) }
             toggle(p, mut v, "Cookies", jar is .Some(_), .KeepCookies(jar is .None))
         }
+        if s.shows("cookies") && !s.jar.is_empty() { v.col("jar", ui.Box { h: .Hug, max_w: 720.0, gap: 2.0 }) { mut v =>
+            for i in 0..std.num.min(s.jar.len(), JAR_MAX) {
+                let one = s.jar[i]
+                v.row_ix(i, ui.Box { h: .Fixed(24.0), gap: 10.0, align: .Center }) { mut v =>
+                    v.text_box("site", if one.path == "/" { one.domain.clone() } else { "${one.domain}${one.path}" }, .Fixed(170.0), .Fixed(17.0), quiet)
+                    v.text_box("name", one.name, .Fixed(130.0), .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                    v.text_box("value", shown_value(one.value), .Fill, .Fixed(17.0), quiet)
+                    drop_button(p, mut v, .DropCookie(i))
+                }
+            }
+            if s.jar.len() > JAR_MAX { v.text("rest", "And ${s.jar.len() - JAR_MAX} more", quiet) }
+        } }
         group_name(s, mut v, 5)
         setting(s, mut v, "start", "At the start", "What the app opens with.", ink, quiet) { mut v =>
             segments(p, mut v, ["New request", "Last request"], if c.reopen { 1 } else { 0 }, 222.0, { i => Msg.Reopen(i == 1) })
@@ -734,6 +776,48 @@ priv fn sharing(s: App, x: Sharing, mut v: ui.View<Msg>) {
     }
 }
 
+/// What can be done with a folder, in a pop-up.
+priv fn about(s: App, x: About, mut v: ui.View<Msg>) {
+    let p = s.paint()
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let (kind, pairs) = transfuse.sign_in_of(x.sign)
+    popup(s, mut v, "about", 520.0, .Hug, .Some(.About(.None))) { mut v =>
+        pop_head(p, mut v, x.dir) { mut v => ui.kit.icon_button(mut v, "close", "Close", "xmark", .Sm, .Ghost, p.kit, .About(.None)) }
+        v.stack("page", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+            v.col("all", ui.Box { w: .Fill, h: .Hug, gap: 8.0, style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 18.0, right: 24.0, bottom: 20.0 } }) }) { mut v =>
+                if s.menu is .Some(_) { v.on_click(.Shut) }
+                v.row("place", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                    v.text_box("label", "Name", .Fixed(100.0), .Fixed(17.0), quiet)
+                    v.field("name", "Folder", x.typed, small_field(p, mut v, x.typed.is_empty()), { move t => Msg.AboutName(move t) })
+                    v.on_key(.Enter, ui.Mods {}, .AboutKeep)
+                    if transfuse.clean_folder(x.typed) != x.dir { primary(p, mut v, "keep", "Rename", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .AboutKeep) }
+                }
+                v.text_box("moves", "A / puts it into another folder, such as Shop/Orders.", .Fill, .Fixed(17.0), quiet)
+                v.row("kind", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                    v.text_box("label", "Sign-in", .Fixed(100.0), .Fixed(17.0), quiet)
+                    picker(s, mut v, "which", .FolderAuth, 28.0)
+                }
+                if kind == .OAuth { v.row("grant", ui.Box { h: .Fixed(28.0), gap: 8.0 }) { mut v => v.spacer("s", .Fixed(100.0), .Fill); picker(s, mut v, "which", .FolderGrant, 28.0) } }
+                sign_rows(p, mut v, kind, pairs, true)
+                v.text("whose", "Every request in this folder uses this sign-in, unless it has its own.", quiet)
+                if !x.trouble.is_empty() { v.text("trouble", x.trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+                v.row("end", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v =>
+                    let count: u64 = 0
+                    for r in s.saved { if r.name.starts_with("${x.dir}/") { count += 1 } }
+                    ui.kit.button(mut v, "delete", if x.sure { "Click again to delete ${requests_text(count)}" } else { "Delete folder" }, ui.kit.ButtonStyle { size: .Sm }, p.kit, .AboutDelete)
+                }
+            }
+            if s.menu is .Some(which) && (which is .FolderAuth || which is .FolderGrant) {
+                let top: f32 = if which is .FolderAuth { 111.0 } else { 147.0 }
+                v.col("drop", ui.Box { w: .Fill, h: .Fixed(0.0), style: v.style(ui.Style { pad: ui.Insets { left: 132.0, top, right: 24.0, bottom: 0.0 } }) }) { mut v =>
+                    let (options, now) = s.options(which)
+                    menu(s, mut v, which, options, now)
+                }
+            }
+        }
+    }
+}
+
 /// A choice of a few words. It is white on white without a border.
 priv fn segments(p: Paint, mut v: ui.View<Msg>, words: [str], at: u64, w: f32, pick: |u64| -> Msg) {
     v.row("frame", ui.Box { w: .Hug, h: .Hug, style: v.style(ui.Style { border: .Some(rgb(p.edge)), border_w: 1.0, radius: 10.0, pad: ui.Insets.all(1.0) }) }) { mut v =>
@@ -790,9 +874,17 @@ priv fn cert_row(p: Paint, mut v: ui.View<Msg>, i: u64, c: transfuse.Cert) {
         // Windows reads the key from the same file.
         if !transfuse.WINDOWS { v.col("key", ui.Box { w: .Fill, h: .Hug }) { mut v => file_button(p, mut v, c.key, "Key, if separate", .PickFile(.Key(i))) } }
         v.field("pass", "Passphrase", c.pass, small_field(p, mut v, c.pass.is_empty()), { move x => Msg.Cert { i, cert: .Some(transfuse.Cert { pass: move x, ..b.clone() }) } })
-        let look = v.style(ui.Style { color: .Some(rgb(p.quiet)), hover_bg: .Some(rgb(p.lit)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
-        v.button_box("drop", "×", .Fixed(22.0), .Fixed(22.0), look, .Cert { i, cert: .None })
+        drop_button(p, mut v, .Cert { i, cert: .None })
     }
+}
+
+/// How many cookies are listed.
+priv const JAR_MAX: u64 = 100
+
+/// Takes away what it is beside.
+priv fn drop_button(p: Paint, mut v: ui.View<Msg>, move msg: Msg) {
+    let look = v.style(ui.Style { color: .Some(rgb(p.quiet)), hover_bg: .Some(rgb(p.lit)), radius: 4.0, font: ui.Font.aligned(14.0, ui.FACE_REGULAR, .Center), pad: ui.Insets.xy(0.0, 2.0) })
+    v.button_box("drop", "×", .Fixed(22.0), .Fixed(22.0), look, move msg)
 }
 
 priv fn setting(s: App, mut v: ui.View<Msg>, key: str, name: str, about: str, ink: ui.StyleId, quiet: ui.StyleId, control: |mut ui.View<Msg>|) {
@@ -898,6 +990,11 @@ priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
             v.on_click(.Fold(l.dir.clone()))
             v.system_symbol("chev", if l.open { "chevron.down" } else { "chevron.right" }, 12.0, 10.0, 1u8, .Color { color: rgb(p.quiet) })
             v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
+            v.stack("about", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0) }) { mut v =>
+                v.button_box("action", "", .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(rgb(p.lit)), radius: 4.0 }), .About(.Some(l.dir.clone())))
+                v.describe(0u8, "Rename, sign-in or delete")
+                v.row("mark", ui.Box { h: .Fill, align: .Center }) { mut v => v.decorative(); v.system_symbol("dots", "ellipsis", 22.0, 10.0, 1u8, .Color { color: rgb(p.quiet) }) }
+            }
             v.stack("run", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0) }) { mut v =>
                 v.button_box("action", "", .Fill, .Fill, v.style(ui.Style { hover_bg: .Some(rgb(p.lit)), radius: 4.0 }), .Run(l.dir.clone()))
                 v.describe(0u8, "Run")
@@ -924,7 +1021,7 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 v.text("trouble", s.trouble, bad)
             }
             let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
-            if !s.url.trim().is_empty() && !s.on_socket() && !s.on_rpc() { ui.kit.button(mut v, "curl", "Copy as curl", look, p.kit, .CopyCurl) }
+            if s.open is .Some(_) || (!s.url.trim().is_empty() && !s.on_socket() && !s.on_rpc()) { v.col("extra", ui.Box { w: .Fixed(76.0), h: .Hug }) { mut v => picker(s, mut v, "more", .More, 28.0) } }
             if s.open is .Some(_) && !s.on_socket() && !s.on_rpc() { ui.kit.button(mut v, "share", "Share", look, p.kit, .ShareOpen) }
             if s.open is .Some(_) {
                 ui.kit.button(mut v, "delete", if s.sure { "Click again to delete" } else { "Delete" }, look, p.kit, .Delete)
@@ -944,7 +1041,12 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 border: .Some(rgb(p.edge)), border_w: 1.0, radius: 6.0
             })
             v.field("url", "api.example.com/users, or paste a curl command", s.url, ui.FieldSpec { style: field }, { move t => Msg.Url(move t) })
-            v.on_key(.Enter, ui.Mods {}, .Send)
+            if s.hint is .Some(x) && x.side is .None {
+                v.on_key(.Up, ui.Mods {}, .HintMark(std.num.max(x.mark, 1) - 1))
+                v.on_key(.Down, ui.Mods {}, .HintMark(std.num.min(x.mark + 1, x.list.len() - 1)))
+                v.on_key(.Enter, ui.Mods {}, .HintTake(x.mark))
+                v.on_key(.Tab, ui.Mods {}, .HintTake(x.mark))
+            } else { v.on_key(.Enter, ui.Mods {}, .Send) }
             v.col("go", ui.Box { w: .Fixed(if s.on_socket() { 100.0 } else { 84.0 }) }) { mut v =>
                 if s.talk.line is .Open || s.talk.line is .Closing {
                     ui.kit.button(mut v, "hang", if !s.talk.rpc { "Disconnect" } else if s.talk.line is .Open { "Finish" } else { "Stop" }, ui.kit.ButtonStyle { fill: true }, p.kit, .HangUp)
@@ -957,6 +1059,9 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
                 }
             }
         }
+        if s.hint is .Some(x) && x.side is .None {
+            v.row("hints", ui.Box { h: .Fixed(0.0), style: v.style(ui.Style { pad: ui.Insets { left: 120.0, top: 0.0, right: 0.0, bottom: 0.0 } }) }) { mut v => hints(p, mut v, x, HINT_W) }
+        }
     }
 }
 
@@ -964,6 +1069,9 @@ priv fn top(s: App, mut v: ui.View<Msg>) {
 priv fn picker(s: App, mut v: ui.View<Msg>, key: str, which: Pick, h: f32) {
     let p = s.paint()
     let (options, now) = s.options(which)
+    // The menu with things to do has none that is in use.
+    let label = if which is .More { "More" } else { options[now].clone() }
+    if which is .More { now = options.len() }
     let open = s.menu == .Some(which)
     v.col(key, ui.Box { h: .Hug, gap: 4.0 }) { mut v =>
         v.stack("trigger", ui.Box { h: .Fixed(h) }) { mut v =>
@@ -972,7 +1080,7 @@ priv fn picker(s: App, mut v: ui.View<Msg>, key: str, which: Pick, h: f32) {
                 bg: .Some(rgb(p.panel)), hover_bg: .Some(rgb(p.edge)), pressed_bg: .Some(rgb(p.edge)), color: .Some(rgb(p.ink)), border: .Some(rgb(p.edge)), border_w: 1.0
                 focus_for: v.scope_id().child("action")
             })
-            v.button_box("action", options[now], .Fill, .Fill, look, .Menu(which))
+            v.button_box("action", label, .Fill, .Fill, look, .Menu(which))
             v.describe(if open { ui.EXPANDED } else { 0u8 }, "")
             v.row("ornament", ui.Box { h: .Fill, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 0.0, top: 0.0, right: 8.0, bottom: 0.0 } }) }) { mut v =>
                 v.decorative()
@@ -980,7 +1088,8 @@ priv fn picker(s: App, mut v: ui.View<Msg>, key: str, which: Pick, h: f32) {
                 v.system_symbol("chev", if open { "chevron.up" } else { "chevron.down" }, 14.0, 11.0, 1u8, .Color { color: rgb(p.quiet) })
             }
         }
-        if open { menu(s, mut v, which, options, now) }
+        // In a pop-up, what comes after it would lie over it. That draws the menu itself, last.
+        if open && !(which is .FolderAuth) && !(which is .FolderGrant) { menu(s, mut v, which, options, now) }
     }
 }
 
@@ -990,7 +1099,7 @@ priv fn menu(s: App, mut v: ui.View<Msg>, which: Pick, options: Vec<str>, now: u
         pad: ui.Insets.all(4.0), radius: 6.0, bg: .Some(rgb(p.panel)), border: .Some(rgb(p.edge)), border_w: 1.0
         shadow_blur: 10.0, shadow_dy: 4.0, shadow_alpha: 0.22, overlay: true, blocks_input: false
     })
-    v.col("menu", ui.Box { h: .Hug, gap: 2.0, style: st }) { mut v =>
+    v.col("menu", ui.Box { w: if which is .More { .Fixed(190.0) } else { .Fill }, h: .Hug, gap: 2.0, style: st }) { mut v =>
         // A long list shows the part around the option that the arrow keys are on.
         let first = std.num.min(std.num.max(s.mark, MENU_MAX / 2) - MENU_MAX / 2, std.num.max(options.len(), MENU_MAX) - MENU_MAX)
         for i in first..std.num.min(first + MENU_MAX, options.len()) {
@@ -1048,7 +1157,10 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let short = if r.rpc.is_empty() { "${r.status}" } else { r.rpc.clone() }
     let fits = (long.len() + facts.len()).to_f32() <= left
     v.text("status", if fits { long } else { short }, code)
-    if fits || (short.len() + facts.len()).to_f32() <= left { v.text("facts", facts, quiet) }
+    if fits || (short.len() + facts.len()).to_f32() <= left { if r.times.is_empty() { v.text("facts", facts, quiet) } else {
+        v.button_styled("facts", facts, v.style(ui.Style { color: .Some(rgb(p.quiet)), bg: .Some(ui.Color.clear()), hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(0.0, 3.0), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }), .Times)
+        v.describe(if s.times { ui.EXPANDED } else { 0u8 }, "Where the time went")
+    } }
     // The smallest window has no room for these. They come back when the reply gets wider.
     if r.bytes > 0 && w >= 362.0 { ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SaveReply) }
     if w >= 312.0 { ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply) }
@@ -1084,6 +1196,10 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     if r.status == 0 && !(s.shown() is .Sent) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
+        let why = transfuse.low(r.error)
+        if (why.contains("certificate") || why.contains("schannel")) && s.url.trim().len() > 0 && !s.on_socket() && !s.on_rpc() && !transfuse.has_note(s.headers.text, transfuse.INSECURE) {
+            v.row("trust", ui.Box { h: .Hug, style: v.style(ui.Style { pad: ui.Insets.xy(18.0, 0.0) }) }) { mut v => ui.kit.button(mut v, "go", "Send without checking it", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Trust) }
+        }
         return
     }
     let foot: f32 = if s.shown() is .Reply && s.has_looks() { LOOKS_H } else { 0.0 }
@@ -1097,6 +1213,9 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(8.0, 3.0), font: ui.Font.sized(11.5, ui.FACE_MEDIUM)
             })
             v.button_styled(label, label, st, .Look(look))
+        }
+        if !(s.looks() is .Hex) && (s.reply.lang == "json" || !s.filter.is_empty()) {
+            v.field("filter", "Filter: items[0].name", s.filter, ui.FieldSpec { h: .Fixed(24.0), ..small_field(p, mut v, s.filter.is_empty()) }, { move t => Msg.Filter(move t) })
         }
     }
 }
@@ -1249,13 +1368,20 @@ priv fn auth(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             if kind == .OAuth { ui.kit.button(mut v, "out", "Sign out", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .SignOut) }
         }
         if kind == .OAuth { v.col("grant", ui.Box { w: .Fill, h: .Hug }) { mut v => picker(s, mut v, "which", .Grant, 28.0) } }
-        for (name, label) in transfuse.sign_fields(kind, pairs) {
-            v.row(name, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
-                v.text_box("label", label, .Fixed(100.0), .Fixed(17.0), quiet)
-                let value = transfuse.value_in(pairs, name)
-                let hint = if name == "callback" { transfuse.CALLBACK } else { "" }
-                v.field("value", hint, value, small_field(p, mut v, value.is_empty()), { move t => Msg.Sign { name: name.clone(), value: move t } })
-            }
+        sign_rows(p, mut v, kind, pairs, false)
+        if kind == .None && s.around is .Some((dir, _)) && !transfuse.has_note(s.headers.text, transfuse.NO_SIGN_IN) { v.text("like", "This request signs in like its folder, $dir. To change that, click the three dots of the folder.", quiet) }
+    }
+}
+
+/// What a sign-in needs, for the open request or a folder.
+priv fn sign_rows(p: Paint, mut v: ui.View<Msg>, kind: transfuse.Kind, pairs: Vec<transfuse.Pair>, folder: bool) {
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    for (name, label) in transfuse.sign_fields(kind, pairs) {
+        v.row(name, ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+            v.text_box("label", label, .Fixed(100.0), .Fixed(17.0), quiet)
+            let value = transfuse.value_in(pairs, name)
+            let hint = if name == "callback" { transfuse.CALLBACK } else { "" }
+            v.field("value", hint, value, small_field(p, mut v, value.is_empty()), { move t => if folder { Msg.AboutSign { name: name.clone(), value: move t } } else { Msg.Sign { name: name.clone(), value: move t } } })
         }
     }
 }
@@ -1268,9 +1394,10 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.row("say", ui.Box { h: .Fixed(p.bar_h()), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, (p.bar_h() - 28.0) / 2.0) }) }) { mut v =>
                 let hint = if s.talk.line is .Open { "${s.choices.chords[0].text()} sends it" } else { "Connect first, then send it" }
                 v.text_box("hint", hint, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+                format_button(s, mut v)
                 if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }
-            pane(p, mut v, "code", s.body, .Body, w, h - p.bar_h(), s.mono())
+            pane(p, mut v, "code", s.body, .Body, w, h - p.bar_h(), s.mono(), s.hint)
             return
         }
         if s.on_rpc() {
@@ -1278,28 +1405,36 @@ priv fn body(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 if s.finding { ui.kit.button(mut v, "finding", "Looking... Click to cancel", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) }
                     else if s.server_api() is .Some(_) { picker(s, mut v, "method", .Call, 28.0) }
                     else { ui.kit.button(mut v, "find", "Find methods", ui.kit.ButtonStyle { size: .Sm }, p.kit, .FindCalls); ui.kit.button(mut v, "proto", "Use a .proto file", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Proto)); v.space() }
+                format_button(s, mut v)
                 if s.talk.line is .Open { primary(p, mut v, "send", "Send message", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .Send) }
             }
-            pane(p, mut v, "code", s.body, .Body, w, h - p.bar_h(), s.mono())
+            pane(p, mut v, "code", s.body, .Body, w, h - p.bar_h(), s.mono(), s.hint)
             return
         }
         let r = s.request()
         v.row("kind", ui.Box { h: .Fixed(p.bar_h()), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, (p.bar_h() - 28.0) / 2.0) }) }) { mut v =>
             picker(s, mut v, "which", .Shape, 28.0)
             if r.shape() is .Graph && transfuse.operations_in(s.query.text).len() > 1 && !s.options(.Op).0.is_empty() { picker(s, mut v, "op", .Op, 28.0) }
+            if r.shape() is .Text { format_button(s, mut v) }
         }
         let rest = h - p.bar_h()
         if r.shape() is .Graph {
             let query_h = std.f32.round((rest - HINT_H) * 0.6)
-            v.col("query", ui.Box { h: .Fixed(query_h) }) { mut v => pane(p, mut v, "code", s.query, .Graph, w, query_h, s.mono()) }
+            v.col("query", ui.Box { h: .Fixed(query_h) }) { mut v => pane(p, mut v, "code", s.query, .Graph, w, query_h, s.mono(), s.hint) }
             v.text_box("label", "Variables, as JSON", .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } }))
-            pane(p, mut v, "code", s.query_vars, .GraphVars, w, rest - HINT_H - query_h, s.mono())
+            pane(p, mut v, "code", s.query_vars, .GraphVars, w, rest - HINT_H - query_h, s.mono(), s.hint)
             return
         }
         if s.table() is .Some(t) { table(s, mut v, t, w, rest); return }
-        if r.shape() is .Text { pane(p, mut v, "code", s.body, .Body, w, rest, s.mono()); return }
+        if r.shape() is .Text { pane(p, mut v, "code", s.body, .Body, w, rest, s.mono(), s.hint); return }
         v.row("file", ui.Box { h: .Fixed(28.0), style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v => file_button(p, mut v, r.upload_path(), "Choose a file", .PickFile(.Body)) }
     }
+}
+
+/// Lays out the JSON of a body.
+priv fn format_button(s: App, mut v: ui.View<Msg>) {
+    let text = s.body.text.trim()
+    if text.starts_with("{") || text.starts_with("[") { ui.kit.button(mut v, "tidy", "Format", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, s.paint().kit, .Tidy) }
 }
 
 /// Shows which file is chosen, or `hint`. A click chooses another one.
@@ -1449,7 +1584,7 @@ priv fn checks(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
 }
 
 /// A pane of text. It draws only the rows and columns in view, so a long reply costs no more than a short one.
-priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: f32, h: f32, mono: ui.Font) {
+priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: Which, w: f32, h: f32, mono: ui.Font, hint: Option<Hint> = .None) {
     let lh = line_h(mono, p.tight)
     let cw = v.measure_text("00000000000000000000", mono) / 20.0
     if cw <= 0.0 { cw = 7.5 }
@@ -1471,8 +1606,39 @@ priv fn pane(p: Paint, mut v: ui.View<Msg>, key: str, c: transfuse.Code, which: 
             let spans: Vec<syntax.Span> = []
             for i in first..end { row(p, mut v, c, i, skip, fit, cw, lh, mono, mut had, mut spans) }
         }
+        if hint is .Some(x) && x.side == .Some(which) {
+            // Under the line with the caret, or above it where there is no room.
+            let line = c.row_of(c.caret)
+            let y = transfuse.PAD + line.to_f32() * lh - scroll
+            let (wide, high) = (std.num.min(HINT_W, w - 12.0), hint_h(x))
+            let left = std.num.max(std.num.min(x_of(c, c.col_in(line, std.num.min(x.at, c.text.len())), skip, cw), w - wide - 6.0), 6.0)
+            let over = if y + lh + high <= h || y < high { y + lh + 2.0 } else { y - high - 2.0 }
+            v.row("hints", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { pad: ui.Insets { left, top: std.num.max(over, 0.0), right: 0.0, bottom: 0.0 } }) }) { mut v => hints(p, mut v, x, wide) }
+        }
     }
     v.on_input({ move e => input(move e, which, size, c.gutter, scroll, skip, c.pressed) })
+}
+
+priv const HINT_W: f32 = 340.0
+priv const HINT_ROW: f32 = 26.0
+priv fn hint_h(x: Hint) -> f32 { x.list.len().to_f32() * HINT_ROW + 8.0 }
+
+/// The names that fit what is typed after `{{`.
+priv fn hints(p: Paint, mut v: ui.View<Msg>, x: Hint, w: f32) {
+    let st = v.style(ui.Style {
+        pad: ui.Insets.all(4.0), radius: 6.0, bg: .Some(rgb(p.panel)), border: .Some(rgb(p.edge)), border_w: 1.0
+        shadow_blur: 10.0, shadow_dy: 4.0, shadow_alpha: 0.22, overlay: true, blocks_input: true
+    })
+    v.col("list", ui.Box { w: .Fixed(w), h: .Fixed(hint_h(x)), style: st }) { mut v =>
+        for i in 0..x.list.len() {
+            let (name, value) = x.list[i]
+            v.row_ix(i, ui.Box { h: .Fixed(HINT_ROW), gap: 10.0, align: .Center, style: v.style(ui.Style { bg: .Some(if i == x.mark { rgb(p.edge) } else { ui.Color.clear() }), hover_bg: .Some(rgb(p.lit)), radius: 4.0, pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+                v.on_click(.HintTake(i))
+                v.text_box("name", name, .Hug, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.0, ui.FACE_MONO) }))
+                v.text_box("value", value, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+            }
+        }
+    }
 }
 
 /// Where a column starts in a pane that is scrolled by `skip` columns.

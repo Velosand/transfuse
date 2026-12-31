@@ -1,0 +1,130 @@
+/// What is small by itself: notes for one request, values that the app makes, the sign-in of a folder, requests as code.
+namespace transfuse
+
+priv fn sent(name: str, headers: str) -> str needs { std.sys.Fs } { filled_with("/box", name, "", Map.new<str, str>(), Request { url: "a.test", headers: headers.clone() }).0.headers }
+priv fn left(body: str) -> Option<str> needs { std.sys.Fs } { loose_in("/box", "", "", Map.new<str, str>(), Request { url: "a.test", method: "POST", body: body.clone() }) }
+
+test "a note for one request goes in and out of its headers, and isn't sent" {
+    let headers = with_note("A: b", INSECURE, true)
+    assert headers == "A: b\n# @insecure" && has_note(headers, INSECURE) && !has_note(headers, STAY)
+    assert with_note(headers, INSECURE, true) == headers && with_note(headers, INSECURE, false) == "A: b"
+    let r = Request { url: "https://a.test", headers }
+    assert r.curl_config().contains("\ninsecure\n") && r.curl_config().contains("\nlocation\n") && !r.curl_config().contains("@insecure")
+    r.headers = STAY.clone()
+    assert !r.curl_config().contains("insecure") && !r.curl_config().contains("\nlocation")
+    // A file from someone else can't turn this off.
+    let given: Request = without_rules(Request { url: "https://a.test", headers: "A: b\n  # @insecure \n# @no-redirect" })
+    assert !has_note(given.headers, INSECURE) && has_note(given.headers, STAY)
+}
+
+test "the app makes ids, times and random numbers, new for each place" {
+    provide { std.sys.Random.Live, std.sys.Clock.Live } {
+        let r = Request { url: "a.test/{{$$guid}}/{{$$guid}}?t={{ $$timestamp }}", headers: "X: {{$$randomInt}}", body: "{\"a\": {{$$randomInt}}, \"b\": \"{{$$isoTimestamp}}\", \"c\": \"{{other}}\", \"d\": {{{$$timestamp}}}" }.made()
+        let parts = r.url.split("/")
+        assert parts[1].len() == 36 && parts[1] != parts[2][0..36] && parts[1].byte(14) == 52 && parts[1].byte(8) == 45
+        let t = r.url[r.url.len() - 10..r.url.len()]
+        let made: i64 = std.num.parse_i64(t)?
+        assert made > 1_700_000_000
+        let n: u64 = std.num.parse_u64(r.headers[3..r.headers.len()])?
+        assert n <= 1000 && r.body.contains("\"{{other}}\"") && !r.body.contains("$$") && r.body.contains("Z\"")
+        assert with_made("{{$$guid") == "{{$$guid" && with_made("{{$$nothing}}") == "{{$$nothing}}"
+        // The date is the same as the one that seconds since 1970 give.
+        let iso = with_made("{{$$isoTimestamp}}")
+        assert iso.len() == 24 && iso.byte(4) == 45 && iso.byte(10) == 84 && iso.byte(19) == 46
+    }
+}
+
+test "a request uses the sign-in of the closest folder, unless it has its own" {
+    provide { std.sys.MemFs } {
+        save("/box", "Shop/In/A", Request { url: "a.test" })?
+        save("/box", "B", Request { url: "a.test" })?
+        assert sign_around("/box", "Shop/In/A") is .None
+        assert keep_folder_sign("/box", "Shop", "Authorization: Bearer {{token}}")
+        replace_file("/box/variables.env", "token=t1\n")?
+        assert sent("Shop/In/A", "X: 1") == "Authorization: Bearer t1\nX: 1" && sent("B", "X: 1") == "X: 1"
+        assert sent("Shop/In/A", "Authorization: Basic a:b") == "Authorization: Basic a:b"
+        assert !sent("Shop/In/A", NO_SIGN_IN).contains("Bearer")
+        assert keep_folder_sign("/box", "Shop/In", "Authorization: Basic me:pw")
+        assert sent("Shop/In/A", "").contains("Basic me:pw") && sent("Shop/New", "") == "Authorization: Bearer t1"
+        // It isn't a request of its own, and it goes along when the folder is shared.
+        assert load("/box")?.len() == 2
+        assert keep_folder_sign("/box", "Shop/In", "") && folder_sign("/box", "Shop/In") == ""
+        assert sent("Shop/In/A", "") == "Authorization: Bearer t1"
+    }
+}
+
+test "the body says which of its names has no value" {
+    provide { std.sys.MemFs } {
+        replace_file("/box/variables.env", "a=1\n")?
+        assert left("{{a}} {{$$guid}}") is .None && left("{{a}} {{b}}") == .Some("b") && left("{}") is .None
+    }
+}
+
+test "what was deleted last comes back" {
+    provide { std.sys.MemFs } {
+        save("/box", "Shop/A", Request { url: "a.test" })?
+        save("/box", "Shop/B", Request { url: "b.test" })?
+        throw_out("/box", "Shop/A.http")?
+        assert load("/box")?.len() == 1
+        bring_back("/box", "Shop/A.http", "Shop/A 2.http")?
+        assert load("/box")?.len() == 2 && load("/box")?[0].name == "Shop/A 2"
+        throw_out("/box", "Shop")?
+        assert load("/box")?.is_empty()
+        bring_back("/box", "Shop", "Shop")?
+        assert load("/box")?.len() == 2
+        // Only the last one stays.
+        throw_out("/box", "Shop/B.http")?
+        throw_out("/box", "Shop/A 2.http")?
+        assert !std.sys.Fs.exists("/box/.deleted/Shop/B.http")?
+        forget_gone("/box")
+        assert !std.sys.Fs.exists("/box/.deleted")?
+    }
+}
+
+test "one cookie is removed, and the others stay" {
+    provide { std.sys.MemFs } {
+        let text = "# Netscape HTTP Cookie File\n\nb.test\tFALSE\t/x\tFALSE\t0\ta\t1\n#HttpOnly_.a.test\tTRUE\t/\tFALSE\t0\tb\t2\n"
+        replace_file("/box/.cookies", text)?
+        let list = cookie_list("/box")
+        assert list.len() == 2 && list[0].domain == "a.test" && list[0].name == "b" && list[0].value == "2" && list[1].path == "/x"
+        assert drop_cookie("/box", list[0]) && cookie_list("/box") == [list[1].clone()]
+        assert std.sys.Fs.read_text("/box/.cookies")?.starts_with("# Netscape HTTP Cookie File\n")
+    }
+}
+
+test "a path picks a part of a reply" {
+    let v: std.json.Value = std.json.decode_value_bytes(std.bytes.of_str("{\"users\": [{\"name\": \"Ann\", \"id\": 12345678901234567890}, {\"id\": 2.50}, {\"name\": \"Bo\"}], \"a b\": {\"c\": null}}"), 200)?
+    for (path, want) in [("users[0].name", "\"Ann\""), ("users[].name", "[\"Ann\",\"Bo\"]"), ("$$.users[*].name", "[\"Ann\",\"Bo\"]"), (" users[2] ", "{\"name\":\"Bo\"}"), ("a b.c", "null"), ("a b", "{\"c\":null}")] {
+        assert part_of(v, path) == .Some(want.clone())
+    }
+    for path in ["users[9]", "users[x]", "users[0", "nobody", "users.name", "users[0].name.x", "a b[]"] { assert part_of(v, path) is .None }
+    assert part_of(v, "users[0].id") == .Some("12345678901234567890") && part_of(v, "users[1].id") == .Some("2.50")
+}
+
+test "JSON in a body is laid out, and nothing in it changes" {
+    let text = "{\"a\":1.50,\"b\":[],\"big\":12345678901234567890,\"e\":1e400,\"a\":\"\\u00e9 \\\"{{q}}\\\"\",\"n\":{{count}},\"o\":{{ o }},\"l\":[{{x}},2]}"
+    let .Some(out) = tidy(text, 2) else { assert false; return }
+    assert out.starts_with("{\n  \"a\": 1.50,\n") && out.contains("\"n\": {{count}},") && out.contains("\"o\": {{ o }},") && out.contains("    {{x}},\n")
+    // Without the space it is the same text again.
+    assert out.replace("\n", "").replace("  ", "").replace(": ", ":") == text && tidy(out, 2) == .Some(out)
+    for bad in ["{", "a=1", "{\"a\": {{x}", "{{a}} {{b}}", ""] { assert tidy(bad, 2) is .None }
+}
+
+test "the time of a request has its parts" {
+    assert time_parts([1_000, 3_000, 9_000, 20_000, 0], 21_000) == "DNS 1 ms   Connection 2 ms   Encryption 6 ms   Waiting 11 ms   Download 1 ms"
+    assert !time_parts([1_000, 3_000, 0, 20_000, 0], 21_000).contains("Encryption")
+    assert time_parts([], 1) == ""
+    let r = Reply.of(true, "HTTP/2 200 \r\n\r\n\n200 0.5 0.1 0.2 0.3 0.4 0 20", [])
+    assert r.times == [100_000, 200_000, 300_000, 400_000, 0] && r.micros == 500_000
+}
+
+test "a request becomes JavaScript and Python" {
+    let r = Request { method: "POST", url: "https://a.test/x?q=a b", headers: "Content-Type: application/json\nAuthorization: Bearer t\"1\nX: 1\nx: 2\n# Off: 1\n# @no-redirect\n# @insecure", body: "{\"a\": \"é\\n\"}" }
+    let js = r.to_js()
+    assert js.contains("await fetch(\"https://a.test/x?q=a%20b\", {\n  method: \"POST\",\n") && js.contains("    \"Authorization\": \"Bearer t\\\"1\",\n    \"X\": \"1, 2\"\n  }")
+    assert js.contains("redirect: \"manual\"") && js.contains("NODE_TLS_REJECT_UNAUTHORIZED=0") && js.contains("body: \"{\\\"a\\\": \\\"é\\\\n\\\"}\"") && !js.contains("Off")
+    let py = r.to_python()
+    assert py.starts_with("import requests\n\nresponse = requests.request(\n    \"POST\",\n") && py.contains("verify=False") && py.contains("allow_redirects=False") && py.contains(".encode(),")
+    let plain = Request { url: "a.test", headers: "Authorization: Digest me:pw" }
+    assert plain.to_js().contains("// The request signs in with Digest") && !plain.to_js().contains("body") && plain.to_python().contains("auth=HTTPDigestAuth(\"me\", \"pw\")") && !plain.to_python().contains("data=")
+}

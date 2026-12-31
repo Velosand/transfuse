@@ -1,0 +1,327 @@
+/// The small helpers of the window: the More menu, folders, undo, suggestions, the filter and the notices.
+namespace transfuse.app
+
+/// Chooses something in a menu by its words.
+priv fn Rig.pick(mut r: Rig, pick: Pick, what: str) needs { std.sys.Fs } {
+    tell(mut r.s, .Menu(pick))
+    r.w.invalidate()
+    r.frame()
+    let names = r.s.options(pick).0
+    for i in 0..names.len() { if names[i] == what { 
+        let above = if pick is .FolderAuth || pick is .FolderGrant { pop_id("about").child("page").child("drop") } else { pick_id(pick) }
+        r.does(.Activate { id: above.child("menu").index(i).child("item") })
+        return
+    } }
+    assert what == "one of the options"
+}
+
+priv fn Rig.redraw(mut r: Rig) { r.w.invalidate(); r.frame() }
+
+priv fn answer_part() -> ui.Id { root_id().child("main").child("panes").child("answer") }
+
+test "the More menu copies, duplicates and changes how one request is sent" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "Shop/A", transfuse.Request { url: "https://a.test/x" })?
+        let r = rig()
+        assert r.w.rect_of(pick_id(.More)) is .None
+        tell(mut r.s, .Open(0))
+        r.redraw()
+        r.pick(.More, "Copy as JavaScript")
+        assert r.s.copied is .Some(js) && js.contains("await fetch(\"https://a.test/x\"") && r.s.menu is .None
+        r.pick(.More, "Copy as Python")
+        assert r.s.copied is .Some(py) && py.contains("import requests")
+        r.pick(.More, "Copy as curl")
+        assert r.s.copied is .Some(curl) && curl.starts_with("curl")
+
+        assert r.w.rect_of(answer_part().child("warn0")) is .None
+        r.pick(.More, "Don't check certificates")
+        assert r.s.headers.text == transfuse.INSECURE && r.w.rect_of(answer_part().child("warn0")) is .Some(_)
+        r.pick(.More, "Check certificates")
+        r.pick(.More, "Don't follow redirects")
+        assert r.s.headers.text == transfuse.STAY
+        r.pick(.More, "Follow redirects")
+        assert r.s.headers.text.is_empty()
+
+        // What was just typed is in both.
+        tell(mut r.s, .Url("https://a.test/y"))
+        r.pick(.More, "Duplicate")
+        assert r.s.saved.len() == 2 && r.s.name == "Shop/A copy" && r.s.url == "https://a.test/y" && r.s.unfolded == ["Shop"]
+        assert std.sys.Fs.read_text("/box/Shop/A copy.http")?.starts_with("GET https://a.test/y") && std.sys.Fs.read_text("/box/Shop/A.http")?.starts_with("GET https://a.test/y")
+        // The keys do the same.
+        r.does(.Key { key: .Char { ch: 'd' }, mods: ui.Mods { cmd: true } })
+        assert r.s.saved.len() == 3
+        // A WebSocket can only be copied here.
+        tell(mut r.s, .Url("wss://a.test"))
+        assert r.s.options(.More).0 == ["Duplicate"]
+    }
+}
+
+test "a certificate that isn't trusted can be taken with one click" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Url("https://a.test"))
+        tell(mut r.s, .Send)
+        r.s.arrived(transfuse.Reply { error: "SSL certificate problem: self signed certificate" })
+        r.redraw()
+        r.s.outbox = .None
+        assert r.press(answer_part().child("trust").child("go"))
+        assert r.s.sending && r.s.outbox is .Some(o) && transfuse.has_note(o.headers, transfuse.INSECURE)
+        r.s.arrived(transfuse.Reply { error: "SSL certificate problem: x" })
+        r.redraw()
+        assert r.w.rect_of(answer_part().child("trust")) is .None
+    }
+}
+
+test "a deleted request comes back with one click" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "Shop/A", transfuse.Request { url: "a.test" })?
+        transfuse.save("/box", "B", transfuse.Request { url: "b.test" })?
+        let r = rig()
+        for i in 0..2u64 { if r.s.saved[i].name == "Shop/A" { tell(mut r.s, .Open(i)); break } }
+        tell(mut r.s, .Url("a.test/new"))
+        tell(mut r.s, .Delete)
+        tell(mut r.s, .Delete)
+        r.redraw()
+        assert r.s.saved.len() == 1 && !std.sys.Fs.exists("/box/Shop")?
+        assert r.press(root_id().child("side").child("gone").child("undo").child("go"))
+        assert r.s.saved.len() == 2 && r.s.name == "Shop/A" && r.s.url == "a.test/new" && r.s.gone is .None
+        // It gets another name if the old one is taken.
+        tell(mut r.s, .Delete)
+        tell(mut r.s, .Delete)
+        transfuse.save("/box", "Shop/A", transfuse.Request { url: "c.test" })?
+        r.s.read_again("")
+        tell(mut r.s, .Undo)
+        assert r.s.name == "Shop/A 2" && r.s.saved.len() == 3
+        // The next start has nothing to bring back.
+        tell(mut r.s, .Delete)
+        tell(mut r.s, .Delete)
+        assert std.sys.Fs.exists("/box/.deleted")?
+        assert App.start("/box").gone is .None && !std.sys.Fs.exists("/box/.deleted")?
+    }
+}
+
+test "a folder is renamed, gets a sign-in, is deleted and comes back" {
+    provide { std.sys.MemFs } {
+        for name in ["Shop/A", "Shop/In/B", "Other/C"] { transfuse.save("/box", name, transfuse.Request { url: "a.test" })? }
+        transfuse.replace_file("/box/Shop/variables.env", "x=1\n")?
+        let r = rig()
+        for i in 0..3u64 { if r.s.saved[i].name == "Shop/In/B" { tell(mut r.s, .Open(i)); break } }
+        r.s.unfold("Shop/In/B")
+        r.redraw()
+        // The three dots of the folder.
+        let at: u64 = 0
+        for l in lines(r.s) { if l.dir == "Shop" { break }; at += 1 }
+        r.does(.Activate { id: root_id().child("side").child("list").index(at).child("about").child("action") })
+        assert r.s.about is .Some(x) && x.dir == "Shop"
+        let page = pop_id("about").child("page").child("all")
+        // Places that can't be.
+        for (to, why) in [("", "needs a name"), ("Shop/In/Deep", "into itself"), ("Other", "already a folder")] {
+            tell(mut r.s, .AboutName(to.clone()))
+            tell(mut r.s, .AboutKeep)
+            assert r.s.about is .Some(x) && x.trouble.contains(why)
+        }
+        tell(mut r.s, .AboutName("Old/Store"))
+        r.redraw()
+        assert r.press(page.child("place").child("keep"))
+        assert r.s.about is .None && r.s.name == "Old/Store/In/B" && r.s.unfolded.contains("Old/Store") && r.s.unfolded.contains("Old/Store/In")
+        assert std.sys.Fs.read_text("/box/Old/Store/variables.env")? == "x=1\n" && !std.sys.Fs.exists("/box/Shop")?
+
+        // A sign-in for all of them.
+        tell(mut r.s, .About(.Some("Old/Store")))
+        r.redraw()
+        r.pick(.FolderAuth, transfuse.KINDS[1])
+        let (field, _) = transfuse.sign_fields(transfuse.kind_at(1), [])[0].clone()
+        tell(mut r.s, .AboutSign { name: move field, value: "t0k" })
+        let around = r.s.around.clone() ?? ("", "")
+        assert around.0 == "Old/Store" && around.1.contains("t0k")
+        r.does(.Key { key: .Escape })
+        assert r.s.about is .None
+        tell(mut r.s, .Send)
+        assert r.s.outbox is .Some(o) && o.headers.contains("t0k")
+        r.s.arrived(sample())
+        assert r.s.headers.text.is_empty()
+        // The Auth tab says so, and one request can do without.
+        let (names, now) = r.s.options(.Auth)
+        assert names[transfuse.KINDS.len()].starts_with("Like the Old/Store folder") && now == transfuse.KINDS.len()
+        tell(mut r.s, .Choose(.Auth, 0))
+        assert transfuse.has_note(r.s.headers.text, transfuse.NO_SIGN_IN) && r.s.options(.Auth).1 == 0
+        tell(mut r.s, .Choose(.Auth, transfuse.KINDS.len()))
+        assert !transfuse.has_note(r.s.headers.text, transfuse.NO_SIGN_IN)
+    }
+}
+
+test "a folder is deleted with a second click, and comes back with its sign-in" {
+    provide { std.sys.MemFs } {
+        for name in ["Old/Store/A", "Old/B", "Other/C"] { transfuse.save("/box", name, transfuse.Request { url: "a.test" })? }
+        transfuse.replace_file("/box/Old/Store/.sign-in", "Authorization: Bearer t0k\n")?
+        let r = rig()
+        tell(mut r.s, .About(.Some("Old")))
+        r.redraw()
+        let button = pop_id("about").child("page").child("all").child("end").child("delete")
+        assert r.press(button)
+        assert r.s.saved.len() == 3
+        assert r.press(button)
+        assert r.s.saved.len() == 1 && r.s.url.is_empty() && r.s.about is .None
+        tell(mut r.s, .Undo)
+        assert r.s.saved.len() == 3
+        assert std.sys.Fs.read_text("/box/Old/Store/.sign-in")?.contains("t0k")
+    }
+}
+
+test "names are suggested after two brackets, in a pane and in the address" {
+    provide { std.sys.MemFs } {
+        transfuse.replace_file("/box/variables.env", "host=https://a.test\nhost_token=s3cret\nother=1\n")?
+        let r = rig()
+        r.tab("body")
+        r.click(400.0, 400.0)
+        r.type_text("{\"a\": \"{{")
+        assert r.s.hint is .Some(h) && h.list.len() == 8
+        r.type_text("HO")
+        assert r.s.hint is .Some(h) && h.list.len() == 2 && h.list[0].0 == "host" && h.list[0].1 == "https://a.test" && h.list[1].1 == ""
+        r.does(.Key { key: .Down })
+        assert r.s.hint is .Some(h) && h.mark == 1
+        r.does(.Key { key: .Enter })
+        assert r.s.body.text == "{\"a\": \"{{host_token}}" && r.s.hint is .None
+        // Escape closes them and nothing else. A click takes one.
+        r.does(.Focus { id: pane_id(.Body) })
+        r.type_text(" {{o")
+        r.does(.Key { key: .Escape })
+        assert r.s.hint is .None && r.s.body.text.ends_with(" {{o")
+        r.type_text("t")
+        assert r.press(pane_id(.Body).child("hints").child("list").index(0))
+        assert r.s.body.text.ends_with(" {{other}}") && r.s.hint is .None
+        // No more once all of it is typed.
+        r.does(.Focus { id: pane_id(.Body) })
+        r.type_text("{{other")
+        assert r.s.hint is .None
+
+        r.click(600.0, 66.0)
+        r.type_text("{{hos")
+        assert r.s.hint is .Some(h) && h.side is .None
+        r.does(.Key { key: .Tab })
+        assert r.s.url == "{{host}}" && r.s.hint is .None && !r.s.sending
+        tell(mut r.s, .Url("{{host}}/{{$$g"))
+        assert r.s.hint is .Some(h) && h.list == [("$$guid", "made when it is sent")]
+        tell(mut r.s, .HintTake(0))
+        assert r.s.url == "{{host}}/{{$$guid}}"
+        // In the middle, the brackets that are there stay.
+        r.s.url = "{{host}}/{{o}}/x"
+        tell(mut r.s, .Url("{{host}}/{{ot}}/x"))
+        assert r.s.hint is .Some(_)
+        tell(mut r.s, .HintTake(0))
+        assert r.s.url == "{{host}}/{{other}}/x"
+    }
+}
+
+test "the body is laid out, and that can be undone" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Url("a.test"))
+        r.tab("body")
+        r.click(400.0, 400.0)
+        r.type_text("{\"a\":{{n}},\"b\":1.0}")
+        assert r.press(root_id().child("main").child("panes").child("ask").child("body").child("kind").child("tidy"))
+        assert r.s.body.text == "{\n  \"a\": {{n}},\n  \"b\": 1.0\n}" && r.s.trouble.is_empty()
+        r.does(.Focus { id: pane_id(.Body) })
+        r.does(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+        assert r.s.body.text == "{\"a\":{{n}},\"b\":1.0}"
+        r.s.body = transfuse.Code.of("{\"a\":", "json", true)
+        tell(mut r.s, .Tidy)
+        assert r.s.trouble == "The body isn't valid JSON" && r.s.body.text == "{\"a\":"
+    }
+}
+
+test "a name without a value in the body is sent, and said" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Url("a.test"))
+        r.s.method = 1
+        r.s.body = transfuse.Code.of("{{nobody}}", "", true)
+        tell(mut r.s, .Send)
+        assert r.s.sending
+        r.s.arrived(sample())
+        r.redraw()
+        assert r.s.result is .Some(x) && x.loose == "nobody" && r.w.rect_of(answer_part().child("warn0")) is .Some(_)
+        r.s.body = transfuse.Code.of("{}", "", true)
+        tell(mut r.s, .Send)
+        r.s.arrived(sample())
+        r.redraw()
+        assert r.w.rect_of(answer_part().child("warn0")) is .None
+    }
+}
+
+test "a reply is filtered, and the time shows its parts" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        tell(mut r.s, .Url("a.test"))
+        tell(mut r.s, .Send)
+        let reply = json_reply("{\"a\":{\"b\":[1,2]}}")
+        reply.micros = 5_000
+        reply.times = [1_000, 2_000, 0, 4_000, 0]
+        r.s.arrived(reply)
+        r.redraw()
+        let box = answer_part().child("looks").child("filter")
+        assert r.press(box)
+        r.type_text("a.b[1]")
+        assert r.s.filter == "a.b[1]" && r.s.reply.text == "2"
+        tell(mut r.s, .Filter("a"))
+        assert r.s.reply.text == "{\n  \"b\": [\n    1,\n    2\n  ]\n}"
+        tell(mut r.s, .Look(.Raw))
+        assert r.s.reply.text == "{\"b\":[1,2]}"
+        tell(mut r.s, .Filter("x"))
+        assert r.s.reply.text == "The reply has nothing at x"
+        r.redraw()
+        assert r.w.rect_of(box) is .Some(_)
+        // It stays for the next reply, and goes with another request.
+        tell(mut r.s, .Filter("a.b"))
+        tell(mut r.s, .Send)
+        let next = json_reply("{\"a\":{\"b\":3}}")
+        r.s.arrived(next)
+        r.s.keep_raw(next.body.clone())
+        assert r.s.reply.text == "3"
+        tell(mut r.s, .Filter(""))
+        assert r.s.reply.text.contains("\"a\"")
+
+        r.s.arrived(reply)
+        r.redraw()
+        assert r.press(answer_part().child("bar").child("facts")) && r.w.rect_of(answer_part().child("times")) is .Some(_)
+        assert r.press(answer_part().child("bar").child("facts")) && r.w.rect_of(answer_part().child("times")) is .None
+    }
+}
+
+test "the keys go through the list, to its search and to the address" {
+    provide { std.sys.MemFs } {
+        for name in ["A", "B", "Shop/C"] { transfuse.save("/box", name, transfuse.Request { url: "$name.test" })? }
+        let r = rig()
+        let cmd = ui.Mods { cmd: true }
+        let seen: Vec<str> = []
+        for _ in 0..4 { r.does(.Key { key: .Char { ch: 'j' }, mods: cmd }); seen.push(r.s.name.clone()) }
+        assert seen[0] == seen[3] && seen[0] != seen[1] && seen[1] != seen[2]
+        r.does(.Key { key: .Char { ch: 'j' }, mods: ui.Mods { cmd: true, shift: true } })
+        assert r.s.name == seen[2] && r.s.unfolded == ["Shop"]
+        // Return opens the first one that a search finds.
+        r.does(.Focus { id: root_id().child("side").child("find") })
+        r.type_text("b.te")
+        r.does(.Key { key: .Enter })
+        assert r.s.name == "B"
+    }
+}
+
+test "one cookie is removed in the settings" {
+    provide { std.sys.MemFs } {
+        transfuse.replace_file("/box/.cookies", "a.test\tFALSE\t/\tFALSE\t0\ta\t1\nb.test\tFALSE\t/\tFALSE\t0\tb\t2\n")?
+        let r = rig()
+        tell(mut r.s, .Settings)
+        r.redraw()
+        r.group("Network")
+        assert r.s.jar.len() == 2
+        let list = r.s.settings_id().child("jar")
+        r.does(.Activate { id: list.index(0).child("drop") })
+        assert r.s.jar.len() == 1 && r.s.jar[0].name == "b" && r.s.cookies == .Some(1)
+        assert !std.sys.Fs.read_text("/box/.cookies")?.contains("a.test")
+        // Curl has the file while something is sent.
+        r.s.sending = true
+        tell(mut r.s, .DropCookie(0))
+        assert r.s.jar.len() == 1
+    }
+}

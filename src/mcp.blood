@@ -4,7 +4,7 @@ namespace transfuse
 
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.24.0"}"#
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.25.0"}"#
 priv const ABOUT: str = "Transfuse keeps the user's HTTP requests and gRPC calls. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 const HIDDEN: str = "(hidden)"
 const SHOWN_MAX: u64 = 100_000
@@ -161,6 +161,8 @@ priv fn use_tool(name: str, args: std.json.Value, folder: str, mut carry: Carry)
         for s in list { for rule in rules_in(s.request.headers) { vars.insert(rule.name.trim().clone(), "{{secret}}") } }
         // Otherwise a request to any server could show the AI tool what a token is.
         if uses_secret("${r.url}\n${r.headers}\n${r.body}", vars, 0) { return .Some((false, "Not saved. It uses a value that looks like a token or a password. Leave it out, and the user can add it in Transfuse.")) }
+        // Otherwise it would send the token of the folder to any server.
+        if sign_around(folder, free) is .Some(_) { r.headers = with_note(r.headers, NO_SIGN_IN, true) }
         if (try save(folder, free, r)) is .Err(_) { return .Some((false, "Could not save to $folder")) }
         return .Some((true, "Saved as \"$free\"."))
     }
@@ -197,6 +199,7 @@ priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry
     asked = full.headers.clone()
     if missing is .Some(name) { return .Err("Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.") }
     if full.lost_file() is .Some(why) { return .Err("Not sent. $why") }
+    let full = full.made()
     let (ready, want) = signed(folder, full, now_s())
     if want is .Some(want) {
         if sign_in_now(folder, want) is .Some(why) { return .Err("Not sent. $why") }

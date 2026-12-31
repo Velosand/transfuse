@@ -1,0 +1,76 @@
+/// Requests as code to copy: JavaScript with `fetch` and Python with the `requests` package.
+namespace transfuse
+
+/// The headers with a value. Neither language can send one twice this way, so those become one.
+priv fn snippet_headers(r: Request) -> Vec<Pair> {
+    let out: Vec<Pair> = []
+    for line in r.header_lines().lines() {
+        let colon = line.find(": ") ?? 0
+        if colon == 0 { continue }
+        let (name, value) = (line[0..colon].clone(), line[colon + 2..line.len()].clone())
+        let had = false
+        for i in 0..out.len() { if same_name(out[i].name, name) { out[i].value.push(if same_name(name, "cookie") { "; $value" } else { ", $value" }); had = true } }
+        if !had { out.push(Pair { name, value }) }
+    }
+    if sign_in_of(r.headers).0 is .OAuth { out.push(Pair { name: "Authorization", value: "Bearer TOKEN" }) }
+    out
+}
+
+/// A sign-in that the language can't do, for a note on top.
+priv fn left_out(kind: Kind) -> str {
+    match kind { .Digest => "Digest", .Ntlm => "NTLM", .Aws => "an AWS signature", _ => "" }
+}
+
+/// For a request that has its values filled in.
+pub fn Request.to_js(r: Request) -> str {
+    let out = ""
+    let body = r.method != "HEAD" && (!r.body.is_empty() || !r.parts.is_empty() || r.upload is .Some(_))
+    let files = r.upload is .Some(_)
+    for p in r.parts { if p.file { files = true } }
+    if files { out.push("import { openAsBlob } from \"node:fs\";\n\n") }
+    let no = left_out(sign_in_of(r.headers).0)
+    if !no.is_empty() { out.push("// The request signs in with $no, which fetch can't do.\n") }
+    if has_note(r.headers, INSECURE) { out.push("// The request takes any certificate. For that, start Node with NODE_TLS_REJECT_UNAUTHORIZED=0.\n") }
+    if body && r.method == "GET" { out.push("// The request has a body, which fetch can't send with GET.\n"); body = false }
+    if body && !r.parts.is_empty() {
+        out.push("const form = new FormData();\n")
+        for p in r.parts {
+            out.push(if p.file { "form.append(${json_text(p.name)}, await openAsBlob(${json_text(p.value)}), ${json_text(leaf_of(p.value))});\n" } else { "form.append(${json_text(p.name)}, ${json_text(p.value)});\n" })
+        }
+        out.push("\n")
+    }
+    out.push("const response = await fetch(${json_text(r.address())}, {\n  method: ${json_text(r.method)}")
+    let heads: Vec<str> = []
+    for h in snippet_headers(r) { heads.push("    ${json_text(h.name)}: ${json_text(h.value)}") }
+    if !heads.is_empty() { out.push(",\n  headers: {\n${std.text.join(heads, ",\n")}\n  }") }
+    if has_note(r.headers, STAY) { out.push(",\n  redirect: \"manual\"") }
+    if body { out.push(",\n  body: ${if !r.parts.is_empty() { "form" } else if r.upload is .Some(path) { "await openAsBlob(${json_text(path)})" } else { json_text(r.body) }}") }
+    out.push("\n});\nconsole.log(response.status, await response.text());\n")
+    out
+}
+
+pub fn Request.to_python(r: Request) -> str {
+    let (kind, pairs) = sign_in_of(r.headers)
+    let out = "import requests\n"
+    if kind is .Digest { out.push("from requests.auth import HTTPDigestAuth\n") }
+    out.push("\n")
+    if kind is .Ntlm || kind is .Aws { out.push("# The request signs in with ${left_out(kind)}, which requests can't do by itself.\n") }
+    out.push("response = requests.request(\n    ${json_text(r.method)},\n    ${json_text(r.address())},\n")
+    let heads: Vec<str> = []
+    for h in snippet_headers(r) { heads.push("        ${json_text(h.name)}: ${json_text(h.value)}") }
+    if !heads.is_empty() { out.push("    headers={\n${std.text.join(heads, ",\n")}\n    },\n") }
+    if kind is .Digest { out.push("    auth=HTTPDigestAuth(${json_text(value_in(pairs, "username"))}, ${json_text(value_in(pairs, "password"))}),\n") }
+    if r.method != "HEAD" {
+        if !r.parts.is_empty() {
+            out.push("    files=[\n")
+            for p in r.parts { out.push(if p.file { "        (${json_text(p.name)}, open(${json_text(p.value)}, \"rb\")),\n" } else { "        (${json_text(p.name)}, (None, ${json_text(p.value)})),\n" }) }
+            out.push("    ],\n")
+        } else if r.upload is .Some(path) { out.push("    data=open(${json_text(path)}, \"rb\"),\n") } else if !r.body.is_empty() { out.push("    data=${json_text(r.body)}.encode(),\n") }
+    }
+    if has_note(r.headers, STAY) { out.push("    allow_redirects=False,\n") }
+    if has_note(r.headers, INSECURE) { out.push("    verify=False,\n") }
+    out.push(")\nprint(response.status_code, response.text)\n")
+    out
+}
+
+priv fn leaf_of(path: str) -> str { split_name(path.replace("\\", "/")).1 }

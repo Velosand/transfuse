@@ -14,6 +14,7 @@ priv const SETTINGS: [str; 7] = [".theme", ".view", ".headers", ".proxy", ".cert
 /// Whether a file belongs in a backup. A name from a zip can't lead out of the folder either.
 priv fn belongs(name: str) -> bool {
     for s in SETTINGS { if name == s { return true } }
+    if name.ends_with("/$SIGN") { return belongs("${name[0..name.len() - SIGN.len()]}x.env") }
     for part in name.split("/") {
         if part.is_empty() || part.starts_with(".") { return false }
         for c in part.chars() { if c < 32 || c == '\\' || c == ':' { return false } }

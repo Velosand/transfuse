@@ -16,7 +16,7 @@ test "a query is sent with its body and the type of it" {
 }
 
 test "what curl says becomes a reply" {
-    let notes = "HTTP/1.1 302 Found\r\nLocation: /b\r\n\r\nHTTP/2 200 \r\nA: b\r\n\r\n\n200 0.012345 60"
+    let notes = "HTTP/1.1 302 Found\r\nLocation: /b\r\n\r\nHTTP/2 200 \r\nA: b\r\n\r\n\n200 0.012345 0.001 0.002 0.004 0.010 0 60"
     let r = Reply.of(true, notes, [104u8, 105])
     assert r.status == 200 && r.micros == 12345 && r.header("a") == "b" && r.header("location") == ""
     assert r.body.len() == 2
