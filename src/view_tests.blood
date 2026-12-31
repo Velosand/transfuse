@@ -359,6 +359,30 @@ test "the Query and Body tables change the address and the body" {
     }
 }
 
+test "a list pasted into an empty name becomes rows, and is copied again" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        r.s.url = "a.test?a=1"
+        r.tab("query")
+        r.click(320.0, 190.0)
+        let clip = "b: 2\nc: 3"
+        r.type_text(ui.field_single_line(clip))
+        let cmds = ui.Cmds.new<Msg>()
+        r.s.take_rows(clip, mut cmds)
+        assert r.s.url == "a.test?a=1&b=2&c=3"
+        r.w.invalidate()
+        r.frame()
+        // The name on show is the new one, and typing goes on in it.
+        r.type_text("x")
+        assert r.s.url == "a.test?a=1&bx=2&c=3" && r.s.listed is .None
+        tell(mut r.s, .CopyRows)
+        assert r.s.copied is .Some(text) && text == "a:1\nbx:2\nc:3"
+        // A name with a value is left alone, and so is a value.
+        tell(mut r.s, .Row { live: true, i: 0, row: .Some(transfuse.Row { name: "a=5&b=6", value: "1" }) })
+        assert r.s.listed is .None
+    }
+}
+
 test "a pasted curl command becomes a new request" {
     provide { std.sys.MemFs } {
         let r = rig()

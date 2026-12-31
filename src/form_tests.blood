@@ -78,3 +78,25 @@ test "values are filled in but never become a file" {
         assert filled("/box", "r", "", Request { headers: head, body: "p=@" }).0.lost_file() == .Some("p has no file yet. Choose one under Body.")
     }
 }
+
+priv fn with_pasted(text: str) -> Request { Request { url: "a.test?z=9" }.with_rows(.Query, 1, rows_in(text) ?? []) }
+
+test "a pasted list becomes rows" {
+    assert with_pasted("a=1&b=x%20y+z").url == "a.test?z=9&a=1&b=x%20y%20z"
+    assert with_pasted("?a=1").url == "a.test?z=9&a=1"
+    assert with_pasted("https://b.test/c?a=1&b=2#top").url == "a.test?z=9&a=1&b=2"
+    assert with_pasted("{{host}}/c?a={{id}}").url == "a.test?z=9&a={{id}}"
+    assert with_pasted("a: 1\r\nb: x=y\r\n\r\nc:").url == "a.test?z=9&a=1&b=x%3Dy&c="
+    assert with_pasted("a=+1\nb=2").url == "a.test?z=9&a=%2B1&b=2"
+    assert with_pasted("a\t1\nb\tx:y").url == "a.test?z=9&a=1&b=x%3Ay"
+    let off = with_pasted("a:1\n//b:2")
+    assert off.url == "a.test?z=9&a=1" && off.headers == "# query: b=2"
+    // What is copied can be pasted again.
+    assert off.rows_text(.Query) == "z:9\na:1\n//b:2"
+    for text in ["", "page", "two words", "one\ntwo", "{\"a\": 1}", "[1: 2]"] { assert rows_in(text) is .None }
+
+    // A pasted value never becomes a file.
+    let parts = Request {}.with_rows(.Parts, 0, rows_in("a: 1\nb: @/etc/hosts") ?? [])
+    let rows = parts.rows(.Parts).0
+    assert rows.len() == 2 && rows[0].value == "1" && !rows[1].file && rows[1].value == "@/etc/hosts"
+}

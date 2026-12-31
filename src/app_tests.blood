@@ -387,3 +387,67 @@ test "a backup is saved, and restored after a question" {
         assert s.back is .None && s.backed.contains("isn't a backup")
     }
 }
+
+test "a reply is still there after another request was open" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "R/1 in", transfuse.Request { url: "a.test/in", headers: "# @check status is 200" })?
+        transfuse.save("/box", "R/2 list", transfuse.Request { url: "a.test/list" })?
+        std.sys.Fs.write("/box/A.env", std.bytes.of_str(""))?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        tell(mut s, .Send)
+        s.arrived(sample())
+        s.keep_raw(std.bytes.of_str("{\"a\":1}"))
+        tell(mut s, .Look(.Raw))
+        let (text, checks) = (s.reply.text.clone(), s.carry.checks.clone())
+        assert text == "{\"a\":1}"
+        tell(mut s, .Open(1))
+        assert s.result is .None && s.reply.text == "" && s.carry.checks.is_empty()
+        tell(mut s, .Send)
+        s.arrived(json_reply("[2]"))
+        tell(mut s, .Open(0))
+        assert s.result is .Some(r) && r.status == 200 && s.reply.text == text && s.reply_head.text == "HTTP/1.1 200\nA: b"
+        assert s.carry.checks == checks && s.look == .Some(.Raw) && s.raw is .None && s.held is .Some(h) && h.url == "a.test/in" && !s.previous_reply()
+        // Another name keeps it, and so does a new request in between.
+        tell(mut s, .Name("R/3 in"))
+        tell(mut s, .New)
+        assert s.result is .None
+        tell(mut s, .Open(1))
+        assert s.saved[1].name == "R/3 in" && s.reply.text == text && !s.previous_reply()
+        // One that no longer fits says so, also after going away and back once more.
+        tell(mut s, .Url("a.test/other"))
+        for _ in 0..2 {
+            tell(mut s, .Open(0))
+            assert s.reply.text == "[\n  2\n]" && !s.previous_reply()
+            tell(mut s, .Open(1))
+            assert s.reply.text == text && s.previous_reply()
+        }
+        tell(mut s, .Open(0))
+        tell(mut s, .Choose(.Env, 1))
+        tell(mut s, .Open(1))
+        tell(mut s, .Open(0))
+        assert s.previous_reply()
+        // An error isn't kept, and neither is more than there is room for.
+        tell(mut s, .Send)
+        s.arrived(transfuse.Reply { error: "no" })
+        tell(mut s, .Open(1))
+        tell(mut s, .Send)
+        s.arrived(json_reply("\"${"x".repeat(SHELF_MAX)}\""))
+        tell(mut s, .Open(0))
+        assert s.result is .None && s.shelf.is_empty()
+        tell(mut s, .Open(1))
+        assert s.result is .None
+    }
+}
+
+test "a missing value says which request fills it in" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "A/in", transfuse.Request { url: "a.test/in", headers: "# @set token = t" })?
+        transfuse.save("/box", "B/in", transfuse.Request { url: "a.test/in", headers: "# @set token = t" })?
+        transfuse.save("/box", "B/list", transfuse.Request { url: "a.test/{{token}}" })?
+        let s = App.start("/box")
+        tell(mut s, .Open(2))
+        tell(mut s, .Send)
+        assert s.result is .Some(r) && r.error == "{{token}} has no value. It comes from the reply of B/in, so send that request first."
+    }
+}

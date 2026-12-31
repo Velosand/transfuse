@@ -172,6 +172,8 @@ pub enum Msg {
     Cancel
     HangUp
     CopyReply
+    /// Copies every row of the table on show.
+    CopyRows
     SaveReply
     Look(transfuse.Look)
     /// Opens the search in a text, with what is selected. Then what is typed there, the next hit or the one before, and the end of it.
@@ -192,6 +194,19 @@ priv struct Asked { typed: str = "", full: str = "" }
 /// What the reply's status line shows.
 /// `rpc` is the answer of a gRPC call, such as `5 NOT_FOUND`.
 pub struct Result { rpc: str, status: i64, micros: i64, bytes: u64, error: str, revision: u64 }
+
+/// The last reply of a request that isn't open, for when the user goes back to it. `file` is the request as it was.
+priv struct Shelved {
+    name: str, file: str, env: str, stale: bool, result: Result, raw: Option<Vec<u8>>
+    reply: transfuse.Code, reply_head: transfuse.Code, sent: transfuse.Code
+    look: Option<transfuse.Look>, held: Option<transfuse.Request>
+    checks: Vec<transfuse.Judged>, miss: Vec<str>
+}
+
+/// How much room those replies can take up. The oldest go first.
+priv const SHELF_MAX: u64 = 8_000_000
+
+priv fn Shelved.size(x: Shelved) -> u64 { x.reply.text.len() + x.reply_head.text.len() + x.sent.text.len() + if x.raw is .Some(raw) { raw.len() } else { 0 } }
 
 /// One request of a run, and how it went. `status` is 0 if there was no reply.
 pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "", well: bool = false }
@@ -317,6 +332,8 @@ pub struct App {
     /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
     raw: Option<Vec<u8>> = .None
     replies: u64 = 0
+    /// The replies of the requests that were open before, the newest last. They are only kept in memory.
+    shelf: Vec<Shelved> = []
     /// The stream that is coming in, and whether the user wants no more of it.
     live: Option<transfuse.Events> = .None
     cut: bool = false
@@ -345,6 +362,8 @@ pub struct App {
     pasting: Option<Which> = .None
     /// A `curl` command that was pasted into the address, with its line ends gone.
     curled: Option<str> = .None
+    /// The row of a table whose empty name got a text at once, and that text. It can be a list that was pasted.
+    listed: Option<(u64, str)> = .None
     /// The first screen wants the `curl` command that is on the clipboard, and whether there was none.
     curling: bool = false
     no_curl: bool = false
@@ -839,7 +858,56 @@ priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
     if !s.store() { return false }
     // A run goes on while the user looks at a request.
     if !s.run.on { s.stop() }
+    s.shelve()
     true
+}
+
+/// Keeps the reply on show for later.
+priv fn App.shelve(mut s: App) {
+    let .Some(i) = s.open else { return }
+    let .Some(r) = s.result.clone() else { return }
+    // An error is gone when the user comes back, because it is often fixed by then.
+    if r.status == 0 || s.imported || i >= s.saved.len() { return }
+    let name = s.saved[i].name.clone()
+    s.shelf = without(s.shelf, name)
+    s.shelf.push(Shelved {
+        name, file: s.saved[i].request.to_file(), env: s.env.clone(), stale: s.previous_reply(), result: r, raw: s.raw.clone()
+        reply: s.reply.clone(), reply_head: s.reply_head.clone(), sent: s.sent.clone()
+        look: s.look, held: s.held.clone(), checks: s.carry.checks.clone(), miss: s.carry.miss.clone()
+    })
+    let size: u64 = 0
+    for x in s.shelf { size += x.size() }
+    while size > SHELF_MAX { size -= s.shelf[0].size(); let _ = try s.shelf.remove(0) }
+}
+
+/// Shows the reply that the open request had, if it is still there.
+priv fn App.unshelve(mut s: App) {
+    let .Some(i) = s.open else { return }
+    for x in s.shelf {
+        if x.name != s.saved[i].name { continue }
+        let x = x.clone()
+        s.shelf = without(s.shelf, x.name)
+        // It can have changed in another way than by typing, such as from a backup.
+        let stale = x.stale || x.env != s.env || x.file != s.saved[i].request.to_file()
+        if stale { s.revision += 1 }
+        s.result = .Some(Result { revision: if stale { s.revision - 1 } else { s.revision }, ..x.result })
+        s.raw = x.raw.clone()
+        s.reply = x.reply.clone()
+        s.reply_head = x.reply_head.clone()
+        s.sent = x.sent.clone()
+        s.look = x.look
+        s.carry.checks = x.checks.clone()
+        s.carry.miss = x.miss.clone()
+        // A run needs its own.
+        if !s.run.on { s.held = x.held.clone() }
+        return
+    }
+}
+
+priv fn without(shelf: Vec<Shelved>, name: str) -> Vec<Shelved> {
+    let out: Vec<Shelved> = []
+    for x in shelf { if x.name != name { out.push(x.clone()) } }
+    out
 }
 
 /// Opens or closes the settings.
@@ -1146,7 +1214,14 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.sign(kind, transfuse.with_value(pairs, name, value), mut cmds)
         }
         .SignOut => transfuse.sign_out(s.folder, s.filled(s.name, s.request()).0)
-        .Row { live, i, row } => { if s.table() is .Some(t) { s.put(s.request().with_row(t, live, i, row)); s.edited(mut cmds) } }
+        .Row { live, i, row } => { if s.table() is .Some(t) {
+            // Typing makes a name longer by one character, and pasting by more.
+            let rows = s.request().rows(t).0
+            if live && row is .Some(new) && new.name.len() > 1 && !new.file && (i >= rows.len() || rows[i].name.is_empty()) { s.listed = .Some((i, new.name.clone())) }
+            s.put(s.request().with_row(t, live, i, row))
+            s.edited(mut cmds)
+        } }
+        .CopyRows => if s.table() is .Some(t) { s.copied = .Some(s.request().rows_text(t)) }
         .Flip { live, i } => { if s.table() is .Some(t) { s.put(s.request().flipped(t, live, i)); s.edited(mut cmds) } }
         .Rule { i, rule } => { s.headers = transfuse.Code.of(transfuse.with_rule(s.headers.text, i, rule), "headers", true); s.noted(mut cmds) }
         .Check { i, text } => { s.headers = transfuse.Code.of(transfuse.with_check(s.headers.text, i, text), "headers", true); s.noted(mut cmds) }
@@ -1208,7 +1283,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if missing is .Some(name) {
                 let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
                 s.stop()
-                s.arrived(transfuse.Reply { error: "{{$name}} has no value$where_ under Variables." })
+                s.arrived(transfuse.Reply { error: "{{$name}} has no value${s.filler(name) ?? "$where_ under Variables."}" })
                 return
             }
             s.stop()
@@ -1286,6 +1361,15 @@ pub fn App.paste_curl(mut s: App, clip: str) needs { std.sys.Fs } {
     if !s.no_curl { s.curled = .Some(clip.clone()); s.take_curl(clip) }
 }
 
+/// Makes a row for each parameter of a pasted list. `clip` is what is on the clipboard, which still has its line ends.
+pub fn App.take_rows(mut s: App, clip: str, mut cmds: ui.Cmds<Msg>) {
+    let .Some((i, text)) = std.mem.replace(mut s.listed, .None) else { return }
+    if ui.field_single_line(clip).trim() == text.trim() { text = clip.clone() }
+    let (.Some(t), .Some(rows)) = (s.table(), transfuse.rows_in(text)) else { return }
+    s.put(s.request().with_rows(t, i, rows))
+    s.edited(mut cmds)
+}
+
 /// Makes a new request from a pasted command. `clip` is what is on the clipboard, which still has its line ends.
 pub fn App.take_curl(mut s: App, clip: str) needs { std.sys.Fs } {
     let .Some(text) = std.mem.replace(mut s.curled, .None) else { return }
@@ -1312,12 +1396,29 @@ priv fn App.open_saved(mut s: App, k: u64) needs { std.sys.Fs } {
     s.name = s.saved[k].name.clone()
     s.open = .Some(k)
     s.show(r)
+    s.unshelve()
     s.show_vars()
 }
 
 /// The request with its values filled in, and the first name that has none.
 priv fn App.filled(s: App, name: str, r: transfuse.Request) -> (transfuse.Request, Option<str>) needs { std.sys.Fs } {
     transfuse.filled_with(s.folder, name, s.env, if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() }, r)
+}
+
+/// Which other request saves this value from its reply. One in the same folder is the likely one.
+priv fn App.filler(s: App, name: str) -> Option<str> {
+    let best: Option<str> = .None
+    let dir = transfuse.split_name(s.name).0
+    for k in 0..s.saved.len() {
+        if s.open == .Some(k) { continue }
+        for rule in transfuse.rules_in(s.saved[k].request.headers) {
+            if rule.name.trim() != name { continue }
+            let near = transfuse.split_name(s.saved[k].name).0 == dir
+            if near || best is .None { best = .Some(". It comes from the reply of ${s.saved[k].name}, so send that request first.") }
+            if near { return best }
+        }
+    }
+    best
 }
 
 /// Puts the request that was sent in the history.
@@ -1512,7 +1613,7 @@ priv fn App.find_calls(mut s: App) needs { std.sys.Fs } {
     let (full, missing) = s.filled(if s.open is .Some(i) { s.saved[i].name } else { s.name }, r)
     s.stop()
     s.run = Run {}
-    if missing is .Some(name) { s.arrived(transfuse.Reply { error: "{{$name}} has no value. Add it under Variables." }); return }
+    if missing is .Some(name) { s.arrived(transfuse.Reply { error: "{{$name}} has no value${s.filler(name) ?? ". Add it under Variables."}" }); return }
     s.finding = true
     s.outbox = .Some(move full)
 }
@@ -2305,6 +2406,7 @@ pub fn main() -> u8 {
                     }
                     if s.curling { s.paste_curl(ui.engine.host_clipboard_read(host) ?? "") }
                     if s.curled is .Some(_) { s.take_curl(ui.engine.host_clipboard_read(host) ?? "") }
+                    if s.listed is .Some(_) { s.take_rows(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                     if s.pasting is .Some(_) { s.paste(ui.engine.host_clipboard_read(host) ?? "", mut cmds) }
                 },
             )
