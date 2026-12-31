@@ -43,7 +43,7 @@ Click the three dots beside a folder to change it:
 
 - **Rename or move:** type another name and click Rename. A `/` puts it into another folder, such as `Shop/Orders`. Its variables, sign-in and requests move along.
 - **Sign-in:** choose one for all requests in the folder. See [One sign-in for a folder](#one-sign-in-for-a-folder).
-- **Delete folder:** click it twice.
+- **Delete folder:** click it twice. Everything in the folder goes, also files that aren't requests. [Undo](#duplicate-or-delete-a-request) brings it back until you close the app.
 
 Folders are real folders in `~/Transfuse`. You can also change them in Finder or your file manager, then open Transfuse again.
 
@@ -166,7 +166,7 @@ The app shows the requests in that folder from then on. AI tools and `transfuse 
 
 - **Your requests don't move.** They stay in the old folder. To take them along, copy the files yourself.
 - **Your settings go along**, unless the folder has settings of its own.
-- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.certs`, `/.headers`.
+- **Don't share everything.** The history, cookies, tokens, proxy and certificates are in this folder too, in files that start with a dot. With git, add these lines to `.gitignore`: `/.history`, `/.cookies*`, `/.tokens`, `/.proxy`, `/.certificates`, `/.certs`, `/.headers`, `/.deleted`, `.sign-in`.
 - **Going back:** click Use ~/Transfuse.
 
 The folder has to be one for requests, so the app refuses your whole home folder.
@@ -435,7 +435,7 @@ FAIL  404  GET  Shop/2 List  41 ms
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
 - **gRPC:** it makes your saved [gRPC](#grpc) calls too, and shows their gRPC status, such as `ok    0 OK  gRPC  Shop/Get`. If a call gets many messages, it stops after 30 seconds or about 100 KB, and what came by then is the reply.
 - **Cookies:** it doesn't use or keep any. If an API signs in with a cookie, run the folder in the window.
-- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.certs`, `.history` and any `.env` file with secrets to `.gitignore`.
+- **In Git:** if the folder with the requests is in a repository, add `.tokens`, `.cookies`, `.proxy`, `.certificates`, `.certs`, `.history`, `.deleted`, `.sign-in` and any `.env` file with secrets to `.gitignore`.
 - **Mock server:** `transfuse mock Shop` answers on port 4010, or on the next free one, until you press Ctrl-C. `--port 5000` chooses another. It prints a line for each request, and reads your files again when they change.
 - It never looks for updates and doesn't add to the history.
 
@@ -690,15 +690,15 @@ It is kept in the file `.sign-in` in that folder, as plain text. Don't share tha
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.24.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.25.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 1.98 MB | 502 MB |
+| **Mac**, installed | 2.05 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 2.7 MB | 583 MB |
+| **Windows**, installed | 2.9 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 5.4 MB | 580 MB |
+| **Linux**, installed | 5.5 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.

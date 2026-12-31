@@ -1,6 +1,6 @@
 # Transfuse
 
-A 1.98 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
+A 2.05 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
 [Website](https://transfuseapp.com) · [Docs](https://transfuseapp.com/docs/) · [Changelog](CHANGELOG.md)
 
@@ -17,7 +17,7 @@ A 1.98 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 
 | | **Transfuse** | Postman | Bruno | Yaak |
 |---|:---:|:---:|:---:|:---:|
-| App size | **1.98 MB** | 502 MB | 566 MB | 207 MB |
+| App size | **2.05 MB** | 502 MB | 566 MB | 207 MB |
 | Memory when idle | **59 MB** | about 400 MB | about 450 MB | about 250 MB |
 | Price | **Free forever** | Free for one person | Free, paid plans | Paid at work |
 | Open source | ✅ | ❌ | ✅ | ✅ |
