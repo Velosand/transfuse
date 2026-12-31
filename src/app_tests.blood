@@ -376,7 +376,7 @@ test "a backup is saved, and restored after a question" {
         s.now = 1_798_652_465
         tell(mut s, .Restore(true))
         assert s.settings && s.saved.len() == 1 && s.saved[0].request.url == "a.test" && s.open is .None
-        let before = "/box/Before restoring 2026-12-30 17.41.05.zip"
+        let before = std.path.join_in(std.path.host_flavor(), "/box", "Before restoring 2026-12-30 17.41.05.zip")
         assert s.backed.ends_with(before)
         // That one brings back what was there.
         s.look_back(before)

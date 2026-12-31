@@ -2260,7 +2260,7 @@ fn App.note_last(mut s: App) needs { std.sys.Fs } {
 priv fn App.restore(mut s: App, b: Back) needs { std.sys.Fs } {
     s.stop()
     let .Some((bytes, _)) = s.packed() else { s.backed = "Nothing was restored, because a file in ${s.folder} can't be read or is too large, so it can't be kept first."; return }
-    let before = std.path.join(s.folder, transfuse.backup_name("Before restoring", s.now))
+    let before = std.path.join_in(std.path.host_flavor(), s.folder, transfuse.backup_name("Before restoring", s.now))
     let done: Option<()> = try std.sys.Fs.make_dir_all(s.folder)
     if done is .Some(_) { done = try std.sys.Fs.write(before, bytes) }
     if done is .None { s.backed = "Nothing was restored, because what you have now couldn't be saved to ${s.folder} first."; return }
@@ -2384,7 +2384,7 @@ pub fn App.paste(mut s: App, text: str, mut cmds: ui.Cmds<Msg>) {
 
 /// `~/Transfuse`, which holds the saved requests, or names the folder that does.
 priv fn home_folder() -> str needs { std.sys.Env } {
-    std.path.join(std.sys.home_dir() ?? "/tmp", "Transfuse")
+    std.path.join_in(std.path.host_flavor(), std.sys.home_dir() ?? "/tmp", "Transfuse")
 }
 
 /// The path in the Mac's dialog can be this long.

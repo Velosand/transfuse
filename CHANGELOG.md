@@ -55,6 +55,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
+- On Windows, the folder with your requests is shown with backslashes only, such as `C:\Users\you\Transfuse`, in Settings and in messages. Before, it was `C:\Users\you/Transfuse`.
 - **0.26.1:** Text in the address and in every other one-line field can be selected with the mouse or the trackpad. Drag over it, double-click a word, or click three times for all of it. Before, a click only moved the cursor, so you needed Shift and the arrow keys.
 - **0.26.1:** On a Mac with a Cyrillic, Greek or other keyboard layout without Latin letters, Command-C, Command-V and the other shortcuts work. Before, they did nothing until you switched to a Latin layout.
 - **0.24.0:** On a Mac, the window has the keyboard again as soon as a file dialog closes. Before, it could take a click first, so Escape didn't close Share after you saved a file.

@@ -356,12 +356,15 @@ priv fn grip(s: App, mut v: ui.View<Msg>, key: str, which: Grip, line: u32) {
 }
 
 /// The folder with the requests, with `~` for the user's home.
-fn App.short_folder(s: App) -> str {
-    if s.home.ends_with("/Transfuse") {
-        let top = s.home[0..s.home.len() - 10].clone()
-        if s.folder.starts_with("$top/") { return "~${s.folder[top.len()..s.folder.len()]}" }
+fn App.short_folder(s: App) -> str { s.short(s.folder) }
+
+priv fn App.short(s: App, folder: str) -> str {
+    if s.home.ends_with("/Transfuse") || s.home.ends_with("\\Transfuse") {
+        // The user's home, with the slash at its end.
+        let top = s.home[0..s.home.len() - 9].clone()
+        if folder.starts_with(top) { return "~${folder[top.len() - 1..folder.len()]}" }
     }
-    s.folder.clone()
+    folder.clone()
 }
 
 priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
@@ -629,7 +632,7 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
         } }
         group_name(s, mut v, 3)
         setting(s, mut v, "folder", "Saved requests", if s.place_trouble.is_empty() { s.folder.clone() } else { s.place_trouble.clone() }, ink, quiet) { mut v =>
-            if s.folder != s.home { ui.kit.button(mut v, "home", "Use ~/Transfuse", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .HomeFolder) }
+            if s.folder != s.home { ui.kit.button(mut v, "home", "Use ${s.short(s.home)}", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .HomeFolder) }
             ui.kit.button(mut v, "other", "Use another", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PickFile(.Folder))
             ui.kit.button(mut v, "show", "Open folder", small, p.kit, .ShowFolder)
         }

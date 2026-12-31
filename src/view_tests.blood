@@ -654,6 +654,11 @@ test "the list says where requests are kept, and explains the look for updates i
         assert r.s.short_folder() == "~/work/api"
         r.s.folder = "/Users/mean/api"
         assert r.s.short_folder() == "/Users/mean/api"
+        r.s.home = "C:\\Users\\me\\Transfuse"
+        r.s.folder = r.s.home.clone()
+        assert r.s.short_folder() == "~\\Transfuse"
+        r.s.folder = "C:\\Users\\mean\\api"
+        assert r.s.short_folder() == "C:\\Users\\mean\\api"
         r.s.folder = "/box"
 
         r.s.explain = true
