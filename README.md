@@ -59,7 +59,7 @@ The docs describe the newest release. [docs/guide.md](docs/guide.md) has the sam
 
 ## Privacy
 
-There is no account and no tracking. The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](https://transfuseapp.com/docs/updates/) that you can turn off. The check reports how many requests were sent, and nothing about them.
+There is no account and no tracking. The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](https://transfuseapp.com/docs/updates/) that you can turn off. The check reports how many requests were sent, and nothing about them. You can turn off that report by itself.
 
 Your requests are plain text files, and so are the tokens and passwords you type into them.
 
