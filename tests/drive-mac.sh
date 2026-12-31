@@ -116,7 +116,7 @@ mkdir "$home/shared"; click $((width - 271)) 26; shot share; middle -288 11; sho
 middle 227 -162; accept "$home/shared" share
 ping="$home/shared/Ping.postman_collection.json"
 grep -q '"abc"' "$ping" || fail 'saving a file to share'
-click $((width - 20)) $((height - 20))   # The pop-up stays open, to say where the file went. A click beside it closes it.
+key $ESCAPE   # The pop-up stays open, to say where the file went. The window has to have the keyboard again.
 pick "$ping" shared
 grep -q 'token=abc' "$box/Ping/variables.env" || fail 'importing a shared file'
 middle -288 41; shot shared-ticked; middle 277 -69; sleep 1; shot shared-added
