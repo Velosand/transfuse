@@ -110,13 +110,15 @@ fn unzip(z: Vec<u8>) -> Option<Vec<Zipped>> needs { Keys } {
 
 /// `size` is how long the file says it is.
 priv fn unpack(from_: [u8], how: u64, size: u64, max: u64) -> Option<Vec<u8>> needs { Keys } {
-    if how == 0 && from_.len() <= max { return .Some(from_.to_vec()) }
-    if how != 8 || size > max { return .None }
+    if size > max { return .None }
+    if how == 0 { return if from_.len() == size { .Some(from_.to_vec()) } else { .None } }
+    if how != 8 { return .None }
     if MAC {
         let out = std.bytes.Bytes.into_vec(std.bytes.Bytes.zeroed(size))
         return if Keys.inflate(from_, mut out) == size.to_i64() { .Some(out) } else { .None }
     }
-    try std.compress.deflate.inflate(from_, std.compress.deflate.Options { max_out: max })
+    let out: Option<Vec<u8>> = try std.compress.deflate.inflate(from_, std.compress.deflate.Options { max_out: size })
+    if out is .Some(d) && d.len() == size { .Some(d) } else { .None }
 }
 
 /// A number of `n` bytes, the lowest first.

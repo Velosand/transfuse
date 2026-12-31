@@ -82,3 +82,30 @@ test "the older single file, with a collection too old to read" {
         assert b.envs.len() == 1 && b.envs[0].name == "E"
     }
 }
+
+test "zip entries with mismatched or spoofed sizes are refused" {
+    provide { Keys } {
+        let over: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str("UEsDBBQAAAAIAAAAAABzPFUBOwAAAAoAAAAVAAAAY29sbGVjdGlvbi9zcG9vZi5qc29uq1bKzEvLV7KqVspLzE1VslKKUKrVUcosSc1VsoqGCxYp6SgVpRaWphaXgJSWFuUABRP1SkD82trYWgBQSwECFAAUAAAACAAAAAAAczxVATsAAAAKAAAAFQAAAAAAAAAAAAAAAAAAAAAAY29sbGVjdGlvbi9zcG9vZi5qc29uUEsFBgAAAAABAAEAQwAAAG4AAAAAAA=="), .Standard)
+        let .Some(b1) = read_backup(over ?? []) else { assert false; return }
+        assert b1.collections.is_empty() && b1.broken.len() == 1
+
+        let under: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str("UEsDBBQAAAAIAAAAAABzPFUBOwAAAGQAAAAVAAAAY29sbGVjdGlvbi9zaG9ydC5qc29uq1bKzEvLV7KqVspLzE1VslKKUKrVUcosSc1VsoqGCxYp6SgVpRaWphaXgJSWFuUABRP1SkD82trYWgBQSwECFAAUAAAACAAAAAAAczxVATsAAABkAAAAFQAAAAAAAAAAAAAAAAAAAAAAY29sbGVjdGlvbi9zaG9ydC5qc29uUEsFBgAAAAABAAEAQwAAAG4AAAAAAA=="), .Standard)
+        let .Some(b2) = read_backup(under ?? []) else { assert false; return }
+        assert b2.collections.is_empty() && b2.broken.len() == 1
+
+        let store: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str("UEsDBBQAAAAAAAAAAABzPFUBRgAAAAoAAAAVAAAAY29sbGVjdGlvbi9zdG9yZS5qc29ueyJpbmZvIjp7Im5hbWUiOiJYIn0sIml0ZW0iOlt7Im5hbWUiOiJyIiwicmVxdWVzdCI6eyJ1cmwiOiJhLnRlc3QifX1dfVBLAQIUABQAAAAAAAAAAABzPFUBRgAAAAoAAAAVAAAAAAAAAAAAAAAAAAAAAABjb2xsZWN0aW9uL3N0b3JlLmpzb25QSwUGAAAAAAEAAQBDAAAAeQAAAAAA"), .Standard)
+        let .Some(b3) = read_backup(store ?? []) else { assert false; return }
+        assert b3.collections.is_empty() && b3.broken.len() == 1
+
+        let zero_bomb: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str("UEsDBBQAAAAIAAAAAABzPFUBOwAAAAAAAAAUAAAAY29sbGVjdGlvbi9ib21iLmpzb26rVsrMS8tXsqpWykvMTVWyUopQqtVRyixJzVWyioYLFinpKBWlFpamFpeAlJYW5QAFE/VKQPza2thaAFBLAQIUABQAAAAIAAAAAABzPFUBOwAAAAAAAAAUAAAAAAAAAAAAAAAAAAAAAABjb2xsZWN0aW9uL2JvbWIuanNvblBLBQYAAAAAAQABAEIAAABtAAAAAAA="), .Standard)
+        let .Some(b4) = read_backup(zero_bomb ?? []) else { assert false; return }
+        assert b4.collections.is_empty() && b4.broken.len() == 1
+
+        let zero_ok: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str("UEsDBBQAAAAIAAAAAAAAAAAAAgAAAAAAAAAVAAAAY29sbGVjdGlvbi9lbXB0eS5qc29uAwBQSwMEFAAAAAAAAAAAAHM8VQFGAAAARgAAABQAAABjb2xsZWN0aW9uL3JlYWwuanNvbnsiaW5mbyI6eyJuYW1lIjoiWCJ9LCJpdGVtIjpbeyJuYW1lIjoiciIsInJlcXVlc3QiOnsidXJsIjoiYS50ZXN0In19XX1QSwECFAAUAAAACAAAAAAAAAAAAAIAAAAAAAAAFQAAAAAAAAAAAAAAAAAAAAAAY29sbGVjdGlvbi9lbXB0eS5qc29uUEsBAhQAFAAAAAAAAAAAAHM8VQFGAAAARgAAABQAAAAAAAAAAAAAAAAANQAAAGNvbGxlY3Rpb24vcmVhbC5qc29uUEsFBgAAAAACAAIAhQAAAK0AAAAAAA=="), .Standard)
+        let z5 = zero_ok ?? []
+        let .Some(entries) = unzip(z5.clone()) else { assert false; return }
+        assert entries.len() == 2 && entries[0].data == .Some([])
+        let .Some(b5) = read_backup(z5) else { assert false; return }
+        assert b5.collections.len() == 1 && b5.broken.len() == 1
+    }
+}
