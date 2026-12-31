@@ -2876,6 +2876,7 @@ pub fn main() -> u8 {
             }
             if s.choices.zoom != zoom {
                 zoom = s.choices.zoom
+                MacWindow.hold()
                 let _ = r.with_window(ui.app.MAIN, { mut w => let _ = w.set_ui_scale(zoom * 10) })
                 MacWindow.inside()
                 r.invalidate(ui.app.MAIN)

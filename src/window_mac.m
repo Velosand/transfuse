@@ -35,6 +35,7 @@ void transfuse_window_zoom(void) {
     else [window() performZoom:nil];
 }
 
+void transfuse_window_hold(void) {}
 void transfuse_window_inside(void) {}
 
 // The zoom doesn't change the size of a Mac window.

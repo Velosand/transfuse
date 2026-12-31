@@ -57,6 +57,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Fixed
 
+- **0.29.1:** On Windows, a maximised or full screen window stays as it is when the zoom changes, and only what is in it gets larger or smaller. Before, a smaller zoom made the window smaller than the screen, and a larger one could cut off the right side, with the Send button.
 - **0.29.0:** Command-Space switches the keyboard layout on a Mac when it is set to select the next input source. Before, nothing happened while the window of Transfuse was in front.
 - **0.28.1:** On Windows, a large window stays on the screen when the zoom is above 100%. Before, its right and bottom edges could be outside, after the app opened or the zoom changed.
 - **0.27.1:** On Windows, the folder with your requests is shown with backslashes only, such as `C:\Users\you\Transfuse`, in Settings and in messages. Before, it was `C:\Users\you/Transfuse`.

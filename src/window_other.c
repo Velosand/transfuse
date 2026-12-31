@@ -40,21 +40,47 @@ void transfuse_window_fit(float *w, float *h, float zoom) {
     if (*h > (float)most_h) *h = (float)most_h;
 }
 
+// F11 takes the title bar away and covers the whole screen.
+static bool full_screen(HWND w) {
+    MONITORINFO on = { .cbSize = sizeof on };
+    RECT at;
+    return (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) != WS_CAPTION && GetWindowRect(w, &at)
+        && GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTOPRIMARY), &on) && EqualRect(&at, &on.rcMonitor);
+}
+
 static BOOL CALLBACK own_window(HWND w, LPARAM found) {
-    if (!IsWindowVisible(w) || (GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) != WS_CAPTION) return TRUE;
+    if (!IsWindowVisible(w) || ((GetWindowLongW(w, GWL_STYLE) & WS_CAPTION) != WS_CAPTION && !full_screen(w))) return TRUE;
     *(HWND *)found = w;
     return FALSE;
 }
 
-void transfuse_window_inside(void) {
+// The window that must stay as it is, and where it was.
+static HWND held;
+static RECT held_at;
+
+void transfuse_window_hold(void) {
     HWND w = NULL;
-    RECT at, room;
     EnumThreadWindows(GetCurrentThreadId(), own_window, (LPARAM)&w);
-    if (!w || IsIconic(w) || IsZoomed(w) || !GetWindowRect(w, &at) || !room_at(w, &room)) return;
-    int width = min(at.right - at.left, room.right - room.left), height = min(at.bottom - at.top, room.bottom - room.top);
-    int x = max(room.left, min(at.left, room.right - width)), y = max(room.top, min(at.top, room.bottom - height));
-    if (x == at.left && y == at.top && width == at.right - at.left && height == at.bottom - at.top) return;
-    SetWindowPos(w, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    held = w && !IsIconic(w) && (IsZoomed(w) || full_screen(w)) && GetWindowRect(w, &held_at) ? w : NULL;
+}
+
+void transfuse_window_inside(void) {
+    HWND w = held;
+    RECT at, room;
+    if (w) {
+        // The last flag is for a small screen, where the least size of the window with a large zoom is more than the screen has.
+        SetWindowPos(w, NULL, held_at.left, held_at.top, held_at.right - held_at.left, held_at.bottom - held_at.top,
+            SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSENDCHANGING);
+    } else {
+        EnumThreadWindows(GetCurrentThreadId(), own_window, (LPARAM)&w);
+        if (!w || IsIconic(w) || !GetWindowRect(w, &at) || !room_at(w, &room)) return;
+        int width = min(at.right - at.left, room.right - room.left), height = min(at.bottom - at.top, room.bottom - room.top);
+        int x = max(room.left, min(at.left, room.right - width)), y = max(room.top, min(at.top, room.bottom - height));
+        if (x != at.left || y != at.top || width != at.right - at.left || height != at.bottom - at.top)
+            SetWindowPos(w, NULL, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+    // Windows says nothing if the size is the same as before the zoom, but there is more or less room in it now.
+    if (GetClientRect(w, &at)) SendMessageW(w, WM_SIZE, IsZoomed(w) ? SIZE_MAXIMIZED : SIZE_RESTORED, MAKELPARAM(at.right, at.bottom));
 }
 
 // Blood's ui package wakes the app when this changes.
@@ -204,6 +230,7 @@ long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const un
 }
 #else
 void transfuse_window_fit(float *w, float *h, float zoom) {}
+void transfuse_window_hold(void) {}
 void transfuse_window_inside(void) {}
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }
 void transfuse_keys_clear(void) {}
