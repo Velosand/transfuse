@@ -2,7 +2,7 @@
 
 ## 2026-12-31
 
-Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters. 0.25.0 adds many small helpers: duplicate, undo, suggestions for names, a filter for replies, one sign-in for a folder, and copying as JavaScript or Python.
+Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text with emoji and in other encodings. 0.20.0 shows the request that was sent, and replies as raw text and as bytes. 0.20.1 fixes the file dialogs on a Mac. 0.21.0 shares requests as a file, and has a new icon. 0.22.0 runs requests from the command line in an order of your own, and saves reports. 0.22.1 sends and draws text of every language. 0.23.0 finds text and collapses parts of JSON, and has a new Settings window. 0.24.0 keeps the reply of a request when you open another one, and takes a pasted list of parameters. 0.25.0 adds many small helpers: duplicate, undo, suggestions for names, a filter for replies, one sign-in for a folder, and copying as JavaScript or Python. 0.26.0 lays out XML and HTML replies and gives them colours.
 
 ### Added
 
