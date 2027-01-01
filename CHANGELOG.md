@@ -22,6 +22,8 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Fixed
 
+- A certificate in a shared file is only added if it is for one of the websites in that file. Before, a host written in a misleading way could get past this check. Certificates for an address such as `[::1]:8443` are now shared too. Thanks to h4sec.
+- A certificate without a port works for every port of its website, also if its address has a name and password in it. Addresses with a broken port or a missing bracket no longer get a certificate. Thanks to h4sec.
 - Turning cookies off or clearing them works at the moment a request ends. Before, the app could say "Could not save" and keep them on.
 - **0.33.0:** A password with a `?` in an address, such as `https://me:pa?ss@example.com`, is hidden from AI tools and left out of a file you share, and an import moves it to the private file. Before, it stayed readable in all three. Thanks to h4sec.
 - **0.33.0:** A broken `\x` or `\u` code in a YAML file can't make the app crash when you import a Bruno collection or an OpenAPI file. Before, it did if a letter such as `é` came right after it. Thanks to h4sec.
