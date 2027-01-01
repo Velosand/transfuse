@@ -29,6 +29,7 @@ fn App.clear_pin(mut s: App) {
     s.viewing = .Reply
     s.pinned = transfuse.Code { editable: false }
     s.diff = transfuse.Code { editable: false }
+    s.changes = ChangeList {}
     s.pin = .None
 }
 
@@ -43,6 +44,7 @@ fn App.compare(mut s: App, r: transfuse.Reply) {
     if !r.rpc.is_empty() { s.clear_pin(); return }
     let .Some(pin) = std.mem.replace(mut s.pin, .None) else { return }
     s.diff = pin.compare(r, s.choices.indent)
+    s.changes = changes_in(s.diff)
     if !s.diff.text.is_empty() && s.filter.trim().is_empty() { s.viewing = .Diff }
     s.pin = .Some(move pin)
     s.trim_shelf()

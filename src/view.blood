@@ -1453,7 +1453,17 @@ priv fn compare_replies(s: App, mut v: ui.View<Msg>, pin: Pin, r: Result, w: f32
         let latest = if r.status == 0 { "No reply" } else { "${r.status} · ${transfuse.time_text(r.micros)}" }
         v.text_box("comparison-times", "${pin.status} · ${transfuse.time_text(pin.micros)}    →    $latest", .Fill, .Fixed(HINT_H), quiet)
     }
-    if s.viewing is .Diff && pin.removed + pin.added > 0 { return height }
+    if s.viewing is .Diff && !s.changes.starts.is_empty() {
+        let n = s.changes.starts.len()
+        v.row("navigate", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: bar }) { mut v =>
+            link(p, mut v, "previous", if tight { "Prev" } else { "Previous" }, .ChangeJump(true))
+            v.text("at", if s.changes.at is .Some(i) { "${i + 1} / $n" } else { if n == 1 { "1 change" } else { "$n changes" } }, v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
+            link(p, mut v, "next", "Next", .ChangeJump(false))
+            v.space()
+            link(p, mut v, "context", if s.changes.full.is_empty() { "Changes only" } else { "Show all" }, .ChangeContext)
+        }
+        return height + 30.0
+    }
     let note = if s.viewing is .Pinned {
         if pin.size > pin.body.len() { "First 64 KB of ${transfuse.size_text(pin.size)}" } else if pin.size == 0 { "No body" } else { "" }
     } else if pin.summary.is_empty() { "Send again to compare" } else if diff && s.viewing is .Reply { "" } else { pin.summary.clone() }
