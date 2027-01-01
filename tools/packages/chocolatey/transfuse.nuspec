@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<package xmlns="http://schemas.microsoft.com/packaging/2015/06/nuspec.xsd">
+  <metadata>
+    <id>transfuse</id>
+    <version>@VERSION@</version>
+    <title>Transfuse (Install)</title>
+    <authors>Transfuse</authors>
+    <owners>s-kris</owners>
+    <projectUrl>https://transfuseapp.com/</projectUrl>
+    <iconUrl>https://cdn.jsdelivr.net/gh/s-kris/transfuse@v@VERSION@/assets/transfuse.png</iconUrl>
+    <copyright>Copyright (c) 2026 Sai Krishna</copyright>
+    <licenseUrl>https://github.com/s-kris/transfuse/blob/v@VERSION@/LICENSE.md</licenseUrl>
+    <requireLicenseAcceptance>false</requireLicenseAcceptance>
+    <projectSourceUrl>https://github.com/s-kris/transfuse</projectSourceUrl>
+    <packageSourceUrl>https://github.com/s-kris/transfuse/tree/main/tools/packages/chocolatey</packageSourceUrl>
+    <docsUrl>https://transfuseapp.com/docs/</docsUrl>
+    <bugTrackerUrl>https://github.com/s-kris/transfuse/issues</bugTrackerUrl>
+    <tags>transfuse api api-client http rest graphql grpc websocket postman foss</tags>
+    <summary>A small API client that needs no account</summary>
+    <description>Transfuse sends HTTP requests, GraphQL queries, gRPC calls and WebSocket messages. It imports Postman and Bruno collections and OpenAPI files, and keeps each request as a plain .http file in a folder of yours. It is open source and needs no account. The Windows version is in beta.
+
+It needs 64-bit Windows 10 or 11, and installs for everyone on the computer. Your requests stay when you remove it.</description>
+    <releaseNotes>https://github.com/s-kris/transfuse/releases/tag/v@VERSION@</releaseNotes>
+  </metadata>
+  <files>
+    <file src="tools\**" target="tools" />
+  </files>
+</package>
