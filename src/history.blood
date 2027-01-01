@@ -40,6 +40,8 @@ pub fn past_in(folder: str) -> Option<Vec<Sent>> needs { std.sys.Fs } {
 /// Adds one to the list and to the end of the file, so two open windows don't undo each other.
 pub fn add_past(folder: str, mut list: Vec<Sent>, p: Sent) needs { std.sys.Fs } {
     let path = std.path.join(folder, HISTORY)
+    // Another window may have turned it off since this one opened.
+    if (read_text(path) ?? "").trim() == "off" { return }
     list.push(p.clone())
     trim_past(mut list)
     if !(std.sys.Fs.exists(path) catch { _ => false }) { write_past(folder, list); return }
