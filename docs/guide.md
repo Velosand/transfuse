@@ -60,6 +60,8 @@ Folders are real folders in `~/Transfuse`. You can also change them in Finder or
 2. Click one to open it as it was when you sent it. If the saved request has changed since, it opens as a new request.
 3. To clear the history or turn it off, open Settings.
 
+Search history by name or address, or combine terms like `method:POST status:4xx users slower:500ms`. Use `status:err` for connection errors. The buttons below the list select all, successful, failed or slow requests (one second or more). Return opens the newest match without sending it.
+
 The history is one file on your computer, `~/Transfuse/.history`, in plain text. It holds requests as you typed them, so `{{names}}` stay names, but a token typed into a header is in it. Deleting a saved request doesn't remove it from the history. Replies and requests from AI tools aren't kept there, and neither is a body over 100 KB.
 
 ## Cookies

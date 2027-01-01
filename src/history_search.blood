@@ -1,0 +1,42 @@
+namespace transfuse.app
+
+@derive(Copy, Eq)
+enum PastFilter { All, Success, Errors, Slow }
+
+fn matches_sent(sent: transfuse.Sent, find: str, mode: PastFilter) -> bool {
+    let ws = transfuse.is_socket(sent.url)
+    if ws && !(mode is .All) { return false }
+    let ok = transfuse.went_well(sent.status)
+    if mode is .Success && !ok || mode is .Errors && ok || mode is .Slow && sent.micros < 1_000_000 { return false }
+    if find.is_empty() { return true }
+    let method = if ws { "ws" } else if transfuse.is_rpc(sent.url) { "grpc" } else { transfuse.low(sent.method) }
+    let status = if sent.status == 0 { "err" } else { "${sent.status}" }
+    for term in find.split(" ") {
+        if term.starts_with("method:") {
+            if term[7..term.len()] != method { return false }
+        } else if term.starts_with("status:") {
+            if ws { return false }
+            let code = term[7..term.len()]
+            if code != status && !(sent.status > 0 && code == "${sent.status / 100}xx") { return false }
+        } else if term.starts_with("slower:") {
+            if ws { return false }
+            let end = if term.ends_with("ms") { term.len() - 2 } else { term.len() }
+            let ms: Option<i64> = try std.num.parse_i64(term[7..end])
+            let .Some(ms) = ms else { return false }
+            if ms < 0 || sent.micros <= 0 || (sent.micros - 1) / 1000 < ms { return false }
+        } else if !term.is_empty() && !transfuse.low(sent.name).contains(term) && !transfuse.low(sent.url).contains(term) { return false }
+    }
+    true
+}
+
+test "history terms narrow the result together and don't search private headers" {
+    let p = transfuse.Sent { name: "Accounts", url: "a.test/users", method: "POST", status: 401, headers: "hidden", body: "", at: 0, cut: false, micros: 1024000 }
+    assert matches_sent(p, "method:post status:4xx users slower:500ms", .Errors)
+    assert matches_sent(p, "status:401 accounts", .Slow)
+    for q in ["method:get", "status:5xx", "hidden", "slower:ms", "slower:1024"] { assert !matches_sent(p, q, .All) }
+    p.micros = 500001
+    assert matches_sent(p, "slower:500ms", .All)
+    assert !matches_sent(p, "", .Success)
+    let socket = transfuse.Sent { url: "ws://localhost", status: 0, ..p }
+    assert matches_sent(socket, "method:ws", .All) && !matches_sent(socket, "status:err", .All) && !matches_sent(socket, "", .Errors)
+}
