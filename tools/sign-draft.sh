@@ -17,8 +17,10 @@ size() { stat -f %z "$app/Contents/MacOS/transfuse"; }
 # The program without its signature, to see that signing leaves it alone. The header, in the first 8 KB, has the size of the signature.
 program() { cp "$app/Contents/MacOS/transfuse" "$work/bare"; codesign --remove-signature "$work/bare"; tail -c +8193 "$work/bare" | shasum -a 256; }
 before=$(size) program=$(program)
+# The program for scripts has a signature of its own, and the app's signature covers it, so it goes first.
+codesign --force --pagesize 16384 --sign - "$app/Contents/MacOS/transfuse-scripts"
 codesign --force --pagesize 16384 --sign - "$app"
-codesign --verify --strict "$app"
+codesign --verify --deep --strict "$app"
 [ "$(program)" = "$program" ] || { echo "Signing changed the program"; exit 1; }
 echo "$before bytes before, $(size) now"
 rm "$work/$file"
