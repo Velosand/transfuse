@@ -44,6 +44,9 @@ jobs:
       - name: winget
         if: matrix.manager == 'winget'
         run: |
+          # The machine has an old winget, which doesn't know the newest form of a manifest.
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
           winget --version
           winget settings --enable LocalManifestFiles
           winget validate --manifest build/packages/winget
