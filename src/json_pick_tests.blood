@@ -12,6 +12,20 @@ test "a click on a key or value finds the same path including arrays and escaped
     assert json_pick("[\"a\\nb\"]", 3) is .Some(p) && p.value() == "a\nb"
 }
 
+test "clicking the right half of the last digit picks the number and folding clears it" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        tell(mut s, .Look(.Raw))
+        for (text, col, path) in [("[1,2]", 3.75f32, "[1]"), ("{\"user\":{\"id\":7}}", 14.75, "user.id")] {
+            s.arrived(json_reply(text))
+            tell(mut s, .Act { which: .Reply, act: .Press { row: 0.0, col, clicks: 1, extend: false }, pane: transfuse.Pane {} })
+            assert s.picked_json is .Some(j) && j.path == path
+            tell(mut s, .Act { which: .Reply, act: .Fold { row: 0.0 }, pane: transfuse.Pane {} })
+            assert s.picked_json is .None
+        }
+    }
+}
+
 test "field actions use the displayed reply, clear on filtering and save only the rule" {
     provide { std.sys.MemFs } {
         let s = App.start("/box")

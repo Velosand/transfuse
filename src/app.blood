@@ -2279,11 +2279,12 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
-    if which is .Reply && (act is .Key { .. } || act is .Drag { .. }) { s.dismiss_pick() }
-    if which is .Reply && act is .Press { .. } {
+    if which is .Reply && (act is .Key { .. } || act is .Drag { .. } || act is .Fold { .. }) { s.dismiss_pick() }
+    if which is .Reply && act is .Press { row, col, .. } {
         s.dismiss_pick()
         if s.has_looks() && s.filter.trim().is_empty() && s.reply.lang == "json" {
-            s.picked_json = json_pick(s.reply.text, s.reply.caret)
+            // Code.at rounds to the nearest caret. Pick the character under the pointer.
+            s.picked_json = json_pick(s.reply.text, s.reply.at(row, col - 0.5))
         }
     }
     if changed { s.changed(which, mut cmds) }
