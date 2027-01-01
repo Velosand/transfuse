@@ -241,6 +241,13 @@ pub enum Msg {
     HangUp
     CopyReply
     ClearConsole
+    CopyPath
+    CopyValue
+    PickFilter
+    PickVariable
+    PickName(str)
+    SaveVariable
+    DismissPick
     /// Copies every row of the table on show.
     CopyRows
     SaveReply
@@ -401,6 +408,8 @@ pub struct App {
     /// The reply as it came, unless the text on show is the same. Goes with `replies`, which counts what was on show.
     raw: Option<Vec<u8>> = .None
     replies: u64 = 0
+    picked_json: Option<JsonPick> = .None
+    pick_name: Option<str> = .None
     /// The replies of the requests that were open before, the newest last. They are only kept in memory.
     shelf: Vec<Shelved> = []
     pin: Option<Pin> = .None
@@ -656,7 +665,7 @@ priv fn App.jump(mut s: App, back: bool, stay: bool) {
         .Some(.After) => s.after.jump(back, stay)
         .Some(.Graph) => s.query.jump(back, stay)
         .Some(.GraphVars) => s.query_vars.jump(back, stay)
-        .Some(.Reply) => s.reply.jump(back, stay)
+        .Some(.Reply) => { s.dismiss_pick(); s.reply.jump(back, stay) }
         .Some(.Pinned) => s.pinned.jump(back, stay)
         .Some(.Diff) => s.diff.jump(back, stay)
         .Some(.ReplyHead) => s.reply_head.jump(back, stay)
@@ -717,6 +726,7 @@ fn App.clear_reply(mut s: App) {
     s.cut = false
     s.result = .None
     s.raw = .None
+    s.dismiss_pick()
     s.replies += 1
     s.imported = false
     s.reply = transfuse.Code { editable: false }
@@ -1832,6 +1842,21 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Jump { back } => s.jump(back, false)
         .Leave => if hinted is .Some(_) { return } else if listed is .None && !s.settings && s.sharing is .None && s.about is .None && s.seeking is .Some(side) && s.text_of(side) is .Some(_) { s.seeking = .None } else { s.menu = listed; s.update(.Cancel, mut cmds) }
         .ClearConsole => s.console = transfuse.Code { editable: false, follow: true }
+        .DismissPick => s.dismiss_pick()
+        .CopyPath => if s.picked_json is .Some(j) { s.copied = .Some(j.path.clone()) }
+        .CopyValue => if s.picked_json is .Some(j) { s.copied = .Some(j.value()) }
+        .PickFilter => if s.picked_json is .Some(j) && j.simple { s.update(.Filter(j.path.clone()), mut cmds) }
+        .PickVariable => s.pick_name = .Some("")
+        .PickName(t) => s.pick_name = .Some(move t)
+        .SaveVariable => if s.picked_json is .Some(j) && j.simple && s.pick_name is .Some(t) && !s.previous_reply() {
+            let name = t.trim().clone()
+            if !valid_pick_name(name) { return }
+            let rules = transfuse.rules_in(s.headers.text)
+            for rule in rules { if rule.name.trim() == name { s.trouble = "This name already has a rule."; return } }
+            s.update(.Rule { i: rules.len(), rule: .Some(transfuse.Rule { name, from: j.path.clone() }) }, mut cmds)
+            s.ask = .Vars
+            s.dismiss_pick()
+        }
         .CopyReply => s.copied = .Some(s.code(s.displayed()).text.clone())
         .ExampleStatus(t) => { s.example_status = move t; s.noted(mut cmds) }
         .KeepExample => {
@@ -2208,6 +2233,7 @@ priv fn App.settle(mut s: App, r: transfuse.Reply) {
     }
     s.imported = false
     s.raw = .None
+    s.dismiss_pick()
     s.replies += 1
     s.result = .Some(Result { rpc: r.rpc.clone(), revision: s.sent_revision, status: r.status, micros: r.micros, bytes: r.size(), error: r.error.clone(), times: r.times.clone(), loose: std.mem.replace(mut s.loose, "") })
     s.reply_head = transfuse.Code.of(r.head.replace("\r\n", "\n").trim(), "headers", false)
@@ -2252,6 +2278,14 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Mock => change(mut s.mock.log, act, pane)
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
+    }
+    if which is .Reply && (act is .Key { .. } || act is .Drag { .. } || act is .Fold { .. }) { s.dismiss_pick() }
+    if which is .Reply && act is .Press { row, col, .. } {
+        s.dismiss_pick()
+        if s.has_looks() && s.filter.trim().is_empty() && s.reply.lang == "json" {
+            // Code.at rounds to the nearest caret. Pick the character under the pointer.
+            s.picked_json = json_pick(s.reply.text, s.reply.at(row, col - 0.5))
+        }
     }
     if changed { s.changed(which, mut cmds) }
 }
@@ -2512,6 +2546,7 @@ pub fn App.looks(s: App) -> transfuse.Look { s.look ?? if s.choices.laid { .Form
 
 /// Shows the body of a reply.
 priv fn App.put_reply(mut s: App, r: transfuse.Reply) {
+    s.dismiss_pick()
     let look = s.looks()
     if look is .Base64 && r.rpc.is_empty() {
         s.reply = transfuse.Code.of(transfuse.base64_text(if r.raw.is_empty() { r.body } else { r.raw }), "base64", false)

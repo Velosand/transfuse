@@ -1,0 +1,58 @@
+namespace transfuse.app
+
+test "a click on a key or value finds the same path including arrays and escaped strings" {
+    let t = " {\"users\":[{\"name\":\"A\"},{\"name\":\"Zoë\"}]}"
+    for at in [t.find_from("name", 22)?, t.find("Zoë")?] {
+        assert json_pick(t, at) is .Some(p) && p.path == "users[1].name" && p.value() == "Zoë"
+    }
+    assert json_pick("{\"a.b\":2}", 3) is .Some(p) && !p.simple && p.path == "[\"a.b\"]"
+    let raw = "       {\"a\":2,\"b\":3}"
+    assert json_pick(raw, raw.find("b")?) is .Some(p) && p.path == "b"
+    assert json_pick("xx", 1) is .None
+    assert json_pick("[\"a\\nb\"]", 3) is .Some(p) && p.value() == "a\nb"
+}
+
+test "clicking the right half of the last digit picks the number and folding clears it" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        tell(mut s, .Look(.Raw))
+        for (text, col, path) in [("[1,2]", 3.75f32, "[1]"), ("{\"user\":{\"id\":7}}", 14.75, "user.id")] {
+            s.arrived(json_reply(text))
+            tell(mut s, .Act { which: .Reply, act: .Press { row: 0.0, col, clicks: 1, extend: false }, pane: transfuse.Pane {} })
+            assert s.picked_json is .Some(j) && j.path == path
+            tell(mut s, .Act { which: .Reply, act: .Fold { row: 0.0 }, pane: transfuse.Pane {} })
+            assert s.picked_json is .None
+        }
+    }
+}
+
+test "field actions use the displayed reply, clear on filtering and save only the rule" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        let t = "{\"users\":[{\"id\":42}]}"
+        s.arrived(json_reply(t))
+        s.keep_raw(std.bytes.of_str(t))
+        tell(mut s, .Look(.Raw))
+        tell(mut s, .Act { which: .Reply, act: .Press { row: 0.0, col: 16.0, clicks: 1, extend: false }, pane: transfuse.Pane {} })
+        tell(mut s, .CopyPath)
+        assert s.copied == .Some("users[0].id")
+        tell(mut s, .CopyValue)
+        assert s.copied == .Some("42")
+        tell(mut s, .PickFilter)
+        assert s.filter == "users[0].id" && s.reply.text == "42" && s.picked_json is .None
+        tell(mut s, .Filter(""))
+        s.picked_json = json_pick(t, 16)
+        tell(mut s, .PickVariable)
+        tell(mut s, .PickName("userId"))
+        assert s.headers.text.is_empty()
+        tell(mut s, .SaveVariable)
+        assert s.headers.text == "# @set userId = users[0].id" && s.ask is .Vars && !s.sending
+        s.picked_json = json_pick(t, 16)
+        tell(mut s, .Url("example.test/other"))
+        tell(mut s, .PickName("another"))
+        tell(mut s, .SaveVariable)
+        assert transfuse.rules_in(s.headers.text).len() == 1
+        s.arrived(transfuse.Reply { error: "Connection failed" })
+        assert s.picked_json is .None && s.pick_name is .None
+    }
+}
