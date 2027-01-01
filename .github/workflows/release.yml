@@ -37,10 +37,18 @@ jobs:
     timeout-minutes: 30
     environment: release
     permissions: {}
+    strategy:
+      matrix:
+        include:
+          - { chip: arm64, tested: mac-arm, page: 16384 }
+          - { chip: x86_64, tested: mac-intel-app, page: 4096 }
+    env:
+      FILE: transfuse-mac-${{ matrix.chip }}
+      PAGE: ${{ matrix.page }}
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: mac-arm
+          name: ${{ matrix.tested }}
           path: tested
       - name: Sign
         env:
@@ -59,10 +67,10 @@ jobs:
           security list-keychains -d user -s "$keys" login.keychain-db
           who=$(security find-identity -v -p codesigning "$keys" | awk '/Developer ID Application/ { print $2; exit }')
           [ -n "$who" ] || { echo "The certificate isn't usable"; exit 1; }
-          ditto -x -k tested/transfuse-mac-arm64.zip app
+          ditto -x -k "tested/$FILE.zip" app
           # The program for scripts has a signature of its own, and the app's signature covers it, so it goes first.
           for part in app/Transfuse.app/Contents/MacOS/transfuse-scripts app/Transfuse.app; do
-            codesign --force --pagesize 16384 --options runtime --timestamp --sign "$who" "$part"
+            codesign --force --pagesize "$PAGE" --options runtime --timestamp --sign "$who" "$part"
           done
           codesign --verify --deep --strict app/Transfuse.app
           echo "who=$who" >> "$GITHUB_ENV"
@@ -84,17 +92,17 @@ jobs:
           ditto -c -k --keepParent app/Transfuse.app app.zip
           notarize app.zip
           xcrun stapler staple app/Transfuse.app
-          ditto --norsrc -c -k app signed/transfuse-mac-arm64.zip
+          ditto --norsrc -c -k app "signed/$FILE.zip"
           ln -s /Applications app/Applications
           # hdiutil sometimes finds its own disk image busy.
           for i in 1 2 3; do
-            hdiutil create -ov -volname Transfuse -srcfolder app -fs HFS+ -format ULFO signed/transfuse-mac-arm64.dmg && break
+            hdiutil create -ov -volname Transfuse -srcfolder app -fs HFS+ -format ULFO "signed/$FILE.dmg" && break
             [ "$i" != 3 ]
             sleep 5
           done
-          codesign --timestamp --sign "$who" signed/transfuse-mac-arm64.dmg
-          notarize signed/transfuse-mac-arm64.dmg
-          xcrun stapler staple signed/transfuse-mac-arm64.dmg
+          codesign --timestamp --sign "$who" "signed/$FILE.dmg"
+          notarize "signed/$FILE.dmg"
+          xcrun stapler staple "signed/$FILE.dmg"
           ls -l signed app/Transfuse.app/Contents/MacOS
       - name: Remove the keys
         if: always()
@@ -103,30 +111,37 @@ jobs:
           security delete-keychain "$RUNNER_TEMP/sign.keychain-db" || true
       - uses: actions/upload-artifact@v7
         with:
-          name: mac-signed
+          name: mac-signed-${{ matrix.chip }}
           path: signed/*
 
   # Opens the signed app like a downloaded one, and uses it. macOS allows a signed app less than one without a signature.
   use-signed-mac:
     needs: sign-mac
-    runs-on: macos-15
+    runs-on: ${{ matrix.machine }}
     timeout-minutes: 15
+    strategy:
+      matrix:
+        include:
+          - { chip: arm64, machine: macos-15 }
+          - { chip: x86_64, machine: macos-15-intel }
+    env:
+      FILE: transfuse-mac-${{ matrix.chip }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          name: mac-signed
+          name: mac-signed-${{ matrix.chip }}
           path: signed
       - name: Does macOS accept it?
         run: |
           mark="0083;$(printf %x "$(date +%s)");Safari;"
-          xattr -w com.apple.quarantine "$mark" signed/transfuse-mac-arm64.dmg
-          spctl -a -vv -t open --context context:primary-signature signed/transfuse-mac-arm64.dmg
-          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" signed/transfuse-mac-arm64.dmg
+          xattr -w com.apple.quarantine "$mark" "signed/$FILE.dmg"
+          spctl -a -vv -t open --context context:primary-signature "signed/$FILE.dmg"
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" "signed/$FILE.dmg"
           mkdir -p build/zip
           cp -R "$RUNNER_TEMP/disk/Transfuse.app" build/
           hdiutil detach "$RUNNER_TEMP/disk"
-          ditto -x -k signed/transfuse-mac-arm64.zip build/zip
+          ditto -x -k "signed/$FILE.zip" build/zip
           for app in build/Transfuse.app build/zip/Transfuse.app; do
             xattr -rw com.apple.quarantine "$mark" "$app"
             spctl -a -vv -t exec "$app" 2>&1 | tee answer.txt
@@ -144,7 +159,7 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: mac-signed-pictures
+          name: mac-signed-pictures-${{ matrix.chip }}
           path: build/*.png
 
   draft:
@@ -164,7 +179,7 @@ jobs:
             linux-x86_64.tar.gz linux-x86_64.deb linux-x86_64.rpm linux-x86_64.AppImage; do
             cp all/*/"transfuse-$name" files/
           done
-          cp all/mac-signed/transfuse-mac-arm64.dmg all/mac-signed/transfuse-mac-arm64.zip files/
+          cp all/mac-signed-*/transfuse-mac-*.dmg all/mac-signed-*/transfuse-mac-*.zip files/
           ls -l files
       - name: Make the draft
         if: github.ref_type == 'tag'

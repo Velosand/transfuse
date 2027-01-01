@@ -24,6 +24,8 @@ if [ "${1:-}" = intel ]; then
   app="build/intel/Transfuse.app"
   target="x86_64-apple-macosx15.0"
   export BLOOD_CPU=x86-64
+  RUNTIME="$(xcrun clang -print-resource-dir)/lib/darwin/libclang_rt.osx.a"
+  export RUNTIME
 fi
 rm -rf "$app"
 # --strip-blame leaves out the source lines that a crash would name, 0.2 MB. Every check stays.
