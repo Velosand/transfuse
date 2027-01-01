@@ -97,7 +97,9 @@ pub struct Origin { name: str, source: str, value: str, others: str }
 pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> Vec<Origin> needs { std.sys.Fs } {
     let signed = signed_around(folder, name, r)
     let text = signed.url.clone()
-    let private_names: Vec<str> = []
+    let secrets = Tuck { collect_names: true }
+    let _ = tucked(signed, mut secrets)
+    let private_names = move secrets.taken
     for line in signed.headers.lines() {
         if line.trim().starts_with("#") && check_on(line) is .None { continue }
         text.push("\n$line")
