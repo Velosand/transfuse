@@ -1,0 +1,74 @@
+namespace transfuse.app
+
+test "a pin compares the original reply through edits, retries and changes of view" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        tell(mut s, .Url("a.test/products?limit=1"))
+        tell(mut s, .Send)
+        s.arrived(sample())
+        s.keep_raw(sample().body.clone())
+        tell(mut s, .Filter("a"))
+        tell(mut s, .PinReply)
+        assert !s.sending && s.pin is .Some(p) && p.body == sample().body && p.summary.is_empty()
+        tell(mut s, .Filter(""))
+        tell(mut s, .Look(.Hex))
+        tell(mut s, .Url("a.test/products?limit=2"))
+        tell(mut s, .Send)
+        s.arrived(transfuse.Reply { status: 404, micros: 42000, body: std.bytes.of_str("{\"a\":2}") })
+        assert s.pin is .Some(p) && p.status == 200 && p.micros == 1500 && p.summary == "Body changed at byte 6"
+            && p.before == "{\"a\":1}" && p.after == "{\"a\":2}"
+        tell(mut s, .Send)
+        s.arrived(transfuse.Reply { error: "Connection failed" })
+        assert s.pin is .Some(p) && p.summary.is_empty() && p.after.is_empty()
+        tell(mut s, .Send)
+        s.arrived(sample())
+        assert s.pin is .Some(p) && p.summary == "Body unchanged" && p.before.is_empty()
+        tell(mut s, .ClearPin)
+        assert s.pin is .None && !s.sending && s.result is .Some(r) && r.status == 200
+    }
+}
+
+test "a pin leaves with the request or the environment and can't start from a stale reply" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "List", transfuse.Request { url: "a.test" })?
+        transfuse.save("/box", "Next", transfuse.Request { url: "b.test" })?
+        std.sys.Fs.write("/box/Local.env", [])?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        tell(mut s, .Send)
+        s.arrived(transfuse.Reply { status: 204 })
+        tell(mut s, .PinReply)
+        assert s.pin is .Some(_)
+        tell(mut s, .Open(1))
+        assert s.pin is .None
+        tell(mut s, .Open(0))
+        tell(mut s, .PinReply)
+        assert s.pin is .Some(_)
+        tell(mut s, .Choose(.Env, 1))
+        tell(mut s, .PinReply)
+        assert s.previous_reply() && s.pin is .None
+    }
+}
+
+test "a match at the pin limit says nothing about the rest of the body" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        let start = "a".repeat(PIN_MAX)
+        s.arrived(json_reply("${start}b"))
+        tell(mut s, .PinReply)
+        s.arrived(json_reply("${start}c"))
+        assert s.pin is .Some(p) && p.body.len() == PIN_MAX && p.summary == "First 64 KB match"
+        s.arrived(json_reply(start))
+        assert s.pin is .Some(p) && p.summary == "Size changed beyond 64 KB"
+    }
+}
+
+test "the first change can be inside a letter, at the end or in a file" {
+    let pin = Pin { status: 200, micros: 0, size: 2, body: std.bytes.of_str("é") }
+    pin.compare(json_reply("ê"))
+    assert pin.before == "é" && pin.after == "ê"
+    pin.compare(json_reply("é\n"))
+    assert pin.before == "(end of body)" && pin.after == "é\\n"
+    pin.compare(transfuse.Reply { status: 200, body: [255, 0] })
+    assert pin.after == "0xff"
+}

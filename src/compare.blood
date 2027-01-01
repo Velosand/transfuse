@@ -1,0 +1,60 @@
+namespace transfuse.app
+
+/// One reply of the open request. Keep only the start, even for a very large file.
+const PIN_MAX: u64 = 64_000
+
+struct Pin {
+    status: i64, micros: i64, size: u64, body: Vec<u8>
+    summary: str = "", before: str = "", after: str = ""
+}
+
+fn App.can_pin(s: App) -> bool {
+    s.pin is .None && !s.previous_reply() && s.shown() is .Reply && !s.sending && !s.imported
+        && s.result is .Some(r) && r.status > 0 && r.rpc.is_empty() && s.reply.lang != "events" && s.reply.lang != "log"
+}
+
+fn App.pin_reply(mut s: App) {
+    if !s.can_pin() { return }
+    let .Some(r) = s.result else { return }
+    let n = std.num.min(r.bytes, PIN_MAX)
+    let body: Vec<u8> = []
+    if s.raw is .Some(raw) { body = raw.slice(0, n) } else {
+        for i in 0..n { body.push(s.reply.text.byte(i)) }
+    }
+    s.pin = .Some(Pin { status: r.status, micros: r.micros, size: r.bytes, body })
+}
+
+/// Compare once when the reply arrives. Formatting and filtering don't change the bytes.
+fn Pin.compare(mut pin: Pin, r: transfuse.Reply) {
+    pin.before = ""
+    pin.after = ""
+    if r.status == 0 { pin.summary = ""; return }
+    let body = if r.raw.is_empty() { r.body.view_of() } else { r.raw.view_of() }
+    let end = std.num.min(pin.body.len(), body.len())
+    let at: u64 = 0
+    while at < end && pin.body[at] == body[at] { at += 1 }
+    if at == PIN_MAX && (pin.size > at || body.len() > at) {
+        pin.summary = if pin.size == body.len() { "First 64 KB match" } else { "Size changed beyond 64 KB" }
+    } else if at == pin.size && at == body.len() {
+        pin.summary = "Body unchanged"
+    } else {
+        pin.summary = "Body changed at byte ${at + 1}"
+        pin.before = excerpt(pin.body, at)
+        pin.after = excerpt(body, at)
+    }
+}
+
+/// Keep some context before the change, even on a single long line of JSON.
+priv fn excerpt(body: [u8], at: u64) -> str {
+    if at == body.len() { return "(end of body)" }
+    let start = at - std.num.min(at, 12)
+    let end = std.num.min(body.len(), at + 28)
+    while start > 0 && (body[start] & 192) == 128 && at - start < 15 { start -= 1 }
+    while end < body.len() && (body[end] & 192) == 128 && end - at < 31 { end += 1 }
+    let part = body[start..end]
+    let text: Option<str> = try std.text.from_utf8_slice(part)
+    if text is .Some(t) && !t.contains("\0") {
+        return "${if start > 0 { "…" } else { "" }}${t.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")}${if end < body.len() { "…" } else { "" }}"
+    }
+    "0x${hex(body[at])}"
+}

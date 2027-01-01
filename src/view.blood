@@ -1232,6 +1232,7 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         let style = v.style(ui.Style { color: .Some(rgb(p.amber)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 5.0) })
         v.text_box("previous", "Request changed. Send again to refresh.", .Fill, .Fixed(notice), style)
     }
+    let comparison = if s.shown() is .Reply && s.pin is .Some(pin) { compare_replies(s, mut v, pin, r, w) } else { 0.0 }
     if r.status == 0 && !(s.shown() is .Sent) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         let why = transfuse.low(r.error)
@@ -1241,7 +1242,15 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         return
     }
     let foot: f32 = if s.shown() is .Reply && s.has_looks() { LOOKS_H } else { 0.0 }
-    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h - notice - foot, s.mono())
+    let pin = s.can_pin()
+    let separate = pin && (foot == 0.0 || w < 410.0)
+    let room = h - notice - foot - comparison - if separate { LOOKS_H } else { 0.0 }
+    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, std.num.max(room, 0.0), s.mono())
+    if separate {
+        v.row("pin", ui.Box { h: .Fixed(LOOKS_H), align: .Center }) { mut v =>
+            ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply)
+        }
+    }
     if foot == 0.0 { return }
     v.row("looks", ui.Box { h: .Fixed(foot), gap: 4.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
         for (label, look) in [("Formatted", transfuse.Look.Formatted), ("Raw", transfuse.Look.Raw), ("Hex", transfuse.Look.Hex), ("Base64", transfuse.Look.Base64)] {
@@ -1254,8 +1263,32 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         if !s.looks().of_bytes() && (s.reply.lang == "json" || !s.filter.is_empty()) {
             v.field("filter", "Filter: items[0].name", s.filter, ui.FieldSpec { h: .Fixed(24.0), ..small_field(p, mut v, s.filter.is_empty()) }, { move t => Msg.Filter(move t) })
+        } else { v.space() }
+        if pin && !separate { ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply) }
+    }
+}
+
+/// The two rows always describe the full reply, even when Filter shows one field.
+priv fn compare_replies(s: App, mut v: ui.View<Msg>, pin: Pin, r: Result, w: f32) -> f32 {
+    let p = s.paint()
+    let ready = !pin.summary.is_empty()
+    let row = ui.Box { h: .Fixed(24.0), align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(12.0, 0.0) }) }
+    let title = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) })
+    let code = v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.0, ui.FACE_MONO) })
+    v.row("compare", ui.Box { h: .Fixed(32.0), ..row }) { mut v =>
+        v.text_box("change", if ready { pin.summary.clone() } else { "Send again to compare" }, .Fill, .Fixed(17.0), title)
+        ui.kit.button(mut v, "clear", "Clear pin", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .ClearPin)
+    }
+    for (label, status, micros, size, part) in [("Pinned", pin.status, pin.micros, pin.size, pin.before.clone()), ("Latest", r.status, r.micros, r.bytes, pin.after.clone())] {
+        if label == "Latest" && !ready { break }
+        v.row(label, row) { mut v =>
+            v.text_box("label", label, .Fixed(54.0), .Fixed(17.0), title)
+            v.text_box("facts", "$status   ${transfuse.time_text(micros)}", .Fixed(110.0), .Fixed(17.0), code)
+            let show = !part.is_empty() && s.filter.trim().is_empty() && w >= 340.0
+            v.text_box("part", if show { part } else { transfuse.size_text(size) }, .Fill, .Fixed(17.0), code)
         }
     }
+    if ready { 80.0 } else { 56.0 }
 }
 
 /// The height of the row under a reply, which says how it is shown.

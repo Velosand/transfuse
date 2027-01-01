@@ -222,6 +222,8 @@ pub enum Msg {
     /// Copies every row of the table on show.
     CopyRows
     SaveReply
+    PinReply
+    ClearPin
     Look(transfuse.Look)
     /// Opens the search in a text, with what is selected. Then what is typed there, the next hit or the one before, and the end of it.
     LookIn
@@ -409,6 +411,7 @@ pub struct App {
     replies: u64 = 0
     /// The replies of the requests that were open before, the newest last. They are only kept in memory.
     shelf: Vec<Shelved> = []
+    pin: Option<Pin> = .None
     /// The stream that is coming in, and whether the user wants no more of it.
     live: Option<transfuse.Events> = .None
     cut: bool = false
@@ -692,6 +695,7 @@ fn App.previous_reply(s: App) -> bool {
 }
 
 fn App.clear_reply(mut s: App) {
+    s.pin = .None
     s.carry.miss = []
     s.carry.checks = []
     s.live = .None
@@ -836,7 +840,7 @@ pub fn App.look_again(mut s: App) needs { std.sys.Fs } {
     } }
     s.envs = transfuse.envs_in(s.folder)
     if !s.vars_dirty {
-        if !s.env.is_empty() && !s.envs.contains(s.env) { s.env = ""; s.revision += 1 }
+        if !s.env.is_empty() && !s.envs.contains(s.env) { s.env = ""; s.pin = .None; s.revision += 1 }
         if s.vars_file() != s.vars_was { s.read_vars(s.vars_at.clone()); s.revision += 1 }
     } else { s.clash_vars = s.vars_clash() }
     s.show_vars()
@@ -1022,7 +1026,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
 
 /// Uses another environment from now on, or none.
 priv fn App.use_env(mut s: App, name: str) needs { std.sys.Fs } {
-    if s.env != name { s.revision += 1 }
+    if s.env != name { s.pin = .None; s.revision += 1 }
     s.env = name.clone()
     s.envs = transfuse.envs_in(s.folder)
     if (try transfuse.choose_env(s.folder, name)) is .Err(_) { s.trouble = "Could not save to ${s.folder}" }
@@ -1207,7 +1211,12 @@ priv fn App.shelve(mut s: App) {
         reply: s.reply.clone(), reply_head: s.reply_head.clone(), sent: s.sent.clone()
         look: s.look, filter: s.filter.clone(), held: s.held.clone(), checks: s.carry.checks.clone(), miss: s.carry.miss.clone()
     })
-    let size: u64 = 0
+    s.trim_shelf()
+}
+
+priv fn App.trim_shelf(mut s: App) {
+    // Leave room for both short excerpts and the line that says what changed.
+    let size: u64 = if s.pin is .Some(pin) { pin.body.len() + 512 } else { 0 }
     for x in s.shelf { size += x.size() }
     while size > SHELF_MAX { size -= s.shelf[0].size(); let _ = try s.shelf.remove(0) }
 }
@@ -1785,6 +1794,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .StopMock => s.mock.stop = true
         .CopyMock => s.copied = .Some("http://localhost:${s.mock.port}")
         .SaveReply => s.choosing = .Some(.Reply(s.replies))
+        .PinReply => { s.pin_reply(); s.trim_shelf() }
+        .ClearPin => s.pin = .None
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
             s.saving = false
@@ -2125,6 +2136,12 @@ priv fn App.settle(mut s: App, r: transfuse.Reply) {
     s.show_sent(r.sent)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
+    if !r.rpc.is_empty() { s.pin = .None }
+    if std.mem.replace(mut s.pin, .None) is .Some(pin) {
+        let pin = move pin
+        pin.compare(r)
+        s.pin = .Some(move pin)
+    }
     s.put_reply(r)
 }
 

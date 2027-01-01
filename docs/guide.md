@@ -322,6 +322,14 @@ When you open another request and come back, the last reply is still there, with
 - If you changed the request or the environment since, the app says so above the reply.
 - Replies are only kept in memory, up to 8 MB in all. The oldest go first, and all of them are gone when you close the app. Errors, messages of WebSockets and the replies of a folder run aren't kept.
 
+## Compare two replies
+
+Click **Pin reply** under the reply to an HTTP request. Change a parameter if you like, then click **Send** again. Above the new reply you can see both statuses and times, and where the bodies first differ. Send again as often as you like. If a request fails to connect, the pin stays for the next try.
+
+The app compares the first 64 KB as they came, so even a space can make a difference. If only that part matches, it says so. Widen the reply and clear Filter to see a short piece of each body around the change.
+
+Click **Clear pin** when you're done. Opening another request, switching environments or closing the app also clears it. The pin counts towards the 8 MB kept in memory.
+
 ## Look at a reply in another way
 
 Under a reply, choose how to show it. The request isn't sent again.
