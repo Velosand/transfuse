@@ -18,6 +18,8 @@ while [ "$n" -gt 0 ]; do
 done
 if [ -n "$link" ]; then
   set -- "$@" -fuse-ld=lld -Wl,--icf=safe
+  # The app for Intel needs Apple's small library of helpers, because LLVM's has only the Apple silicon part.
+  [ -z "${RUNTIME:-}" ] || set -- "$@" "$RUNTIME"
   if [ "$(uname)" = Darwin ]; then
     # Leaves out a list of functions that only debuggers read, and looks for repeated code more often.
     # It also copies less code into its callers, and merges functions that differ only in a few constants.

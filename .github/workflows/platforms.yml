@@ -280,9 +280,9 @@ jobs:
 
   # Blood has no compiler for Intel Macs, so an Apple silicon Mac builds the app and an Intel one uses it.
   mac-intel-build:
-    if: inputs.only == 'all' || inputs.only == 'mac-intel'
+    if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'mac-intel'
     runs-on: macos-15
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - name: Install Blood
@@ -292,13 +292,25 @@ jobs:
           echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
           mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
           dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
-          echo "BLOOD_CC=$(xcrun --find clang)" >> "$GITHUB_ENV"
       - run: blood pkg fetch
+      - uses: actions/cache@v6
+        id: llvm
+        with:
+          path: .toolchain
+          key: llvm-${{ hashFiles('tools/toolchain.sh') }}
+      - name: Get the compiler for a small app
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: sh tools/toolchain.sh
+      # The released apps are built with the SDK of macOS 15.2.
       - name: Build
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.2.app
         run: |
           sh tools/bundle.sh intel
           file build/intel/Transfuse.app/Contents/MacOS/transfuse
-          ditto --norsrc -c -k --keepParent build/intel/Transfuse.app build/transfuse-mac-x86_64.zip
+          mkdir build/zip
+          cp -R build/intel/Transfuse.app LICENSE.md THIRD-PARTY-NOTICES.md build/zip/
+          ditto --norsrc -c -k build/zip build/transfuse-mac-x86_64.zip
       - uses: actions/upload-artifact@v7
         with:
           name: mac-intel-app
