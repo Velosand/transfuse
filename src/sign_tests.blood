@@ -49,6 +49,8 @@ test "a token is kept for the sign-in it belongs to" {
         // Where the token goes doesn't make it another sign-in, and who signs in does.
         let query = Request { url: r.url.clone(), headers: "${r.headers} add_to=query" }
         assert signed("/box", query, 100).0 == Request { url: "a.test?x&access_token=t1#y", headers: "A: b" }
+        let frag_q = Request { url: "a.test#sec?x=1", headers: "${r.headers} add_to=query" }
+        assert signed("/box", frag_q, 100).0 == Request { url: "a.test?access_token=t1#sec?x=1", headers: "A: b" }
         assert signed("/box", Request { headers: "${r.headers} username=ann" }, 100).1 is .Some(_)
         // One that ran out, or that the server refused, is renewed.
         assert signed("/box", r, 190).1 is .Some(w) && w.refresh == "r1"
@@ -65,6 +67,10 @@ test "what a sign-in service can answer" {
     assert answered("{\"access_token\":\"a\",\"expires_in\":\"60\",\"refresh_token\":\"r\"}") is .Ok(t) && t.until == 1060 && t.refresh == "r"
     assert answered("{\"access_token\":\"a\"}") is .Ok(t) && t.until == 4600
     assert answered("{\"access_token\":\"a\\nX: 1\"}") is .Err(_)
+    assert answered("{\"access_token\":\"a\",\"expires_in\":\"NaN\"}") is .Ok(tn) && tn.until == 4600
+    assert answered("{\"access_token\":\"a\",\"expires_in\":\"inf\"}") is .Ok(ti) && ti.until == 4600
+    assert answered("{\"access_token\":\"a\",\"expires_in\":\"-60\"}") is .Ok(tm) && tm.until == 4600
+    assert answered("{\"access_token\":\"a\u{7f}X\"}") is .Err(_)
     assert answered("{\"error\":\"invalid_client\"}") is .Err(why) && why == "invalid_client"
     assert answered("<html>") is .Err(why) && why.contains("status 200")
     assert port_of("http://localhost:8425/callback") == .Some(8425) && port_of("http://127.0.0.1/x") == .Some(80)
