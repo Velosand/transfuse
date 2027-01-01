@@ -1411,7 +1411,7 @@ priv fn json_actions(s: App, mut v: ui.View<Msg>, j: JsonPick, w: f32) {
     v.row("actions", row) { mut v =>
         if s.pick_name is .Some(t) {
             v.field("name", "Variable name", t, small_field(p, mut v, t.is_empty()), { move x => Msg.PickName(move x) })
-            if valid_pick_name(t.trim()) { link(p, mut v, "save", "Save rule", .SaveVariable) }
+            if !s.previous_reply() && valid_pick_name(t.trim()) { link(p, mut v, "save", "Save rule", .SaveVariable) }
         } else {
             link(p, mut v, "path", if w < 360.0 { "Path" } else { "Copy path" }, .CopyPath)
             link(p, mut v, "value", if w < 360.0 { "Value" } else { "Copy value" }, .CopyValue)
