@@ -1,0 +1,104 @@
+--- a/x11_linux.c
++++ b/x11_linux.c
+@@ -185,6 +185,13 @@
+ 
+ static pthread_mutex_t g_x11_clip_mu = PTHREAD_MUTEX_INITIALIZER;
+ static X11ClipState    g_x11_clip[UI_MAX_WINDOWS];
++
++// A file that is dragged over the window, as in the XDND protocol.
++static struct {
++    xcb_atom_t enter, position, status, leave, drop, finished, selection, copy, list;
++    xcb_window_t from;
++    bool asked, ok;
++} drag;
+ 
+ UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint64_t cap);
+ UI_LINUX_INTERNAL uint64_t x11_clipboard_write(LinuxShell *s, const uint8_t *text, size_t len);
+@@ -1212,6 +1219,17 @@
+     s->net_full = intern(s->xcb, "_NET_WM_STATE_FULLSCREEN");
+     s->net_above = intern(s->xcb, "_NET_WM_STATE_ABOVE");
+     s->net_workarea = intern(s->xcb, "_NET_WORKAREA");
++    drag.enter = intern(s->xcb, "XdndEnter");
++    drag.position = intern(s->xcb, "XdndPosition");
++    drag.status = intern(s->xcb, "XdndStatus");
++    drag.leave = intern(s->xcb, "XdndLeave");
++    drag.drop = intern(s->xcb, "XdndDrop");
++    drag.finished = intern(s->xcb, "XdndFinished");
++    drag.selection = intern(s->xcb, "XdndSelection");
++    drag.copy = intern(s->xcb, "XdndActionCopy");
++    drag.list = intern(s->xcb, "text/uri-list");
++    uint32_t xdnd = 5u;
++    xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, intern(s->xcb, "XdndAware"), XCB_ATOM_ATOM, 32u, 1u, &xdnd);
+     X11ClipState *cs = x11_clip_acquire(s);
+     if (cs) {
+         cs->atom_clipboard = intern(s->xcb, "CLIPBOARD");
+@@ -1280,6 +1298,53 @@
+     }
+ }
+ 
++// In Transfuse's src/window_other.c.
++bool transfuse_window_drag(const char *list, size_t n);
++void transfuse_window_drop(void);
++
++static void drag_answer(LinuxShell *s, xcb_atom_t what) {
++    xcb_client_message_event_t cm = { .response_type = XCB_CLIENT_MESSAGE, .format = 32u, .window = drag.from, .type = what };
++    cm.data.data32[0] = s->xwin;
++    cm.data.data32[1] = drag.ok;
++    cm.data.data32[what == drag.status ? 4 : 2] = drag.ok ? drag.copy : XCB_ATOM_NONE;
++    xcb_send_event(s->xcb, 0, drag.from, XCB_EVENT_MASK_NO_EVENT, (const char *)&cm);
++    xcb_flush(s->xcb);
++}
++
++static void drag_message(LinuxShell *s, const xcb_client_message_event_t *cm) {
++    if (cm->format != 32u || cm->type == XCB_ATOM_NONE) return;
++    if (cm->type == drag.enter) {
++        drag.from = cm->data.data32[0];
++        drag.asked = drag.ok = false;
++    } else if (!drag.from || cm->data.data32[0] != drag.from) {
++        return;
++    } else if (cm->type == drag.position) {
++        // The first answer waits until it is known which files these are.
++        if (drag.asked) { drag_answer(s, drag.status); return; }
++        drag.asked = true;
++        xcb_convert_selection(s->xcb, s->xwin, drag.selection, drag.list, drag.selection, cm->data.data32[3]);
++        xcb_flush(s->xcb);
++    } else if (cm->type == drag.leave || cm->type == drag.drop) {
++        if (cm->type == drag.drop) {
++            transfuse_window_drop();
++            drag_answer(s, drag.finished);
++        }
++        (void)transfuse_window_drag(NULL, 0u);
++        drag.from = XCB_WINDOW_NONE;
++        ui_linux_request_repaint(s);
++    }
++}
++
++static void drag_files(LinuxShell *s, xcb_atom_t prop) {
++    if (!drag.from) return;
++    xcb_get_property_reply_t *r = prop == XCB_ATOM_NONE ? NULL : xcb_get_property_reply(
++        s->xcb, xcb_get_property(s->xcb, 1, s->xwin, prop, drag.list, 0u, X11_CLIP_MAX / 4u), NULL);
++    drag.ok = r && r->format == 8u && transfuse_window_drag(xcb_get_property_value(r), (size_t)xcb_get_property_value_length(r));
++    free(r);
++    drag_answer(s, drag.status);
++    ui_linux_request_repaint(s);
++}
++
+ UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
+     X11ClipState *cs = x11_clip_find(s);
+     xcb_generic_event_t *ev;
+@@ -1293,6 +1358,7 @@
+                 && cm->type == s->wm_protocols && cm->data.data32[0] == s->wm_delete) {
+                 ui_linux_push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = mono_ns() });
+             }
++            drag_message(s, cm);
+         } else if (type == XCB_CONFIGURE_NOTIFY) {
+             const xcb_configure_notify_event_t *cn = (const xcb_configure_notify_event_t *)ev;
+             uint32_t nw = 0u, nh = 0u;
+@@ -1389,6 +1455,7 @@
+             x11_clip_handle_request(s, cs, (const xcb_selection_request_event_t *)ev);
+         } else if (type == XCB_SELECTION_NOTIFY) {
+             const xcb_selection_notify_event_t *sn = (const xcb_selection_notify_event_t *)ev;
++            if (drag.selection != XCB_ATOM_NONE && sn->selection == drag.selection) drag_files(s, sn->property);
+             if (cs && cs->reading && sn->selection == cs->atom_clipboard && sn->requestor == s->xwin && sn->target == cs->read_target) {
+                 if (sn->property == XCB_ATOM_NONE) {
+                     cs->read_done = true;

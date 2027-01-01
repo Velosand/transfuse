@@ -386,6 +386,52 @@ int transfuse_window_path(unsigned char *out, size_t n) {
 int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }
 // See Picker.ask_theme in src/pick.blood.
 bool transfuse_window_light(void) { return false; }
-bool transfuse_window_dragging(void) { return false; }
-int transfuse_window_dropped(unsigned char *out, size_t n) { return 0; }
+
+// Dragging a file onto the window. Blood's window calls the next two, after the changes in tools/drop.
+#include <stdio.h>
+#include <strings.h>
+#include <sys/stat.h>
+static char drop_path[4096];
+static bool drag_over, drop_done;
+
+static bool importable(const char *path) {
+    const char *dot = strrchr(path, '.');
+    struct stat is;
+    return dot && (!strcasecmp(dot, ".json") || !strcasecmp(dot, ".yaml") || !strcasecmp(dot, ".yml") || !strcasecmp(dot, ".zip")) && !stat(path, &is) && S_ISREG(is.st_mode);
+}
+
+// Takes the addresses of the dragged files, one in each line, or nothing when they leave. Says whether one can be imported.
+bool transfuse_window_drag(const char *list, size_t n) {
+    drag_over = false;
+    for (const char *end = list + n; list && list < end && !drag_over;) {
+        const char *line = list, *stop = line;
+        while (stop < end && *stop != '\r' && *stop != '\n') stop++;
+        list = stop + 1;
+        // The name of this computer can come before the path.
+        if (stop - line < 8 || strncmp(line, "file://", 7) || !(line = memchr(line + 7, '/', (size_t)(stop - line) - 7))) continue;
+        size_t size = 0;
+        for (; line < stop && size < sizeof drop_path - 1; line++) {
+            unsigned byte = (unsigned char)*line;
+            if (byte == '%' && stop - line > 2 && sscanf(line + 1, "%2x", &byte) == 1) line += 2;
+            drop_path[size++] = (char)byte;
+        }
+        drop_path[size] = 0;
+        drag_over = line == stop && importable(drop_path);
+    }
+    return drag_over;
+}
+
+void transfuse_window_drop(void) {
+    drop_done = drag_over;
+    drag_over = false;
+}
+
+bool transfuse_window_dragging(void) { return drag_over; }
+int transfuse_window_dropped(unsigned char *out, size_t n) {
+    size_t size = drop_done ? strlen(drop_path) : 0;
+    drop_done = false;
+    if (size > n) return 0;
+    memcpy(out, drop_path, size);
+    return (int)size;
+}
 #endif

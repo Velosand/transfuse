@@ -867,7 +867,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 ## Import from Postman
 
 1. In Postman, open the menu beside a collection, choose Export and save the JSON file. The v2.0 and v2.1 formats work.
-2. In Transfuse, click Import and pick that file.
+2. In Transfuse, click Import and pick that file. You can also drag it from a folder onto the window, and drop it when the app says "Drop to import". This works for every `.json`, `.yaml`, `.yml` and `.zip` file that Import takes.
 
 To bring all your collections at once:
 
@@ -1027,7 +1027,7 @@ You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/bloo
 
 For an app as small as the released one, run [tools/toolchain.sh](../tools/toolchain.sh) on a Mac with Apple silicon. It downloads 1.5 GB and puts LLVM's Clang and linker in `.toolchain/`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without that linker the app works the same and is about 0.4 MB larger.
 
-On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text), and [tools/patch-text.py](../tools/patch-text.py) puts them in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
+On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text). On Linux, the changes in [tools/drop](../tools/drop) let you drop a file on the window. [tools/patch-text.py](../tools/patch-text.py) puts them all in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
 
 ```sh
 tools/bundle.sh   # makes build/Transfuse.app. "tools/bundle.sh intel" makes build/intel/Transfuse.app

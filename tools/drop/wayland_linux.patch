@@ -1,0 +1,78 @@
+--- a/wayland_linux.c
++++ b/wayland_linux.c
+@@ -196,11 +196,44 @@
+     if (ml == 0u || ml >= dst_cap) return;
+     memcpy(dst, mime, ml + 1u);
+     *rank_io = rk;
++}
++
++// In Transfuse's src/window_other.c.
++bool transfuse_window_drag(const char *list, size_t n);
++void transfuse_window_drop(void);
++
++// The last offer that has files. They are asked for a few times, because the other app can be slow.
++#define DRAG_FILES "text/uri-list"
++static struct wl_data_offer *drag_offer;
++static uint32_t drag_serial;
++static int drag_tries;
++static uint8_t *wl_clip_read_fd(int fd, size_t *out_len);
++
++static void drag_look(WlClipState *cs) {
++    int fds[2];
++    if (drag_tries <= 0 || !cs->dnd_offer || pipe(fds) != 0) return;
++    drag_tries--;
++    for (int i = 0; i < 2; i++) (void)fcntl(fds[i], F_SETFD, FD_CLOEXEC);
++    (void)fcntl(fds[0], F_SETFL, O_NONBLOCK);
++    wl_data_offer_receive(cs->dnd_offer, DRAG_FILES, fds[1]);
++    close(fds[1]);
++    (void)wl_display_flush(cs->owner->wl_dpy);
++    size_t n = 0u;
++    uint8_t *list = wl_clip_read_fd(fds[0], &n);
++    close(fds[0]);
++    if (!list) return;
++    drag_tries = 0;
++    if (transfuse_window_drag((const char *)list, n)) {
++        wl_data_offer_accept(cs->dnd_offer, drag_serial, DRAG_FILES);
++        ui_linux_request_repaint((LinuxShell *)cs->owner);
++    }
++    free(list);
+ }
+ 
+ static void wl_clip_offer_ev(void *d, struct wl_data_offer *offer, const char *mime) {
+     WlClipState *cs = (WlClipState *)d;
+     if (!cs || !offer || !mime) return;
++    if (strcmp(mime, DRAG_FILES) == 0) drag_offer = offer;
+     for (uint32_t i = 0u; i < WL_CLIP_PENDING_CAP; i++) {
+         if (cs->pending_offers[i].offer == offer) {
+             wl_clip_record_mime(cs->pending_offers[i].mime, WL_CLIP_MIME_CAP, &cs->pending_offers[i].rank, mime);
+@@ -259,6 +292,9 @@
+     if (id) {
+         (void)wl_clip_take_pending(cs, id, NULL, NULL);
+         wl_data_offer_accept(id, ser, NULL);
++        drag_serial = ser;
++        drag_tries = id == drag_offer ? 5 : 0;
++        drag_look(cs);
+     }
+ }
+ 
+@@ -268,12 +304,18 @@
+     if (cs && cs->dnd_offer) {
+         wl_data_offer_destroy(cs->dnd_offer);
+         cs->dnd_offer = NULL;
++        (void)transfuse_window_drag(NULL, 0u);
++        ui_linux_request_repaint((LinuxShell *)cs->owner);
+     }
+ }
+ static void wl_clip_dd_motion(void *d, struct wl_data_device *dev, uint32_t tm, wl_fixed_t x, wl_fixed_t y) {
+-    (void)d; (void)dev; (void)tm; (void)x; (void)y;
++    (void)dev; (void)tm; (void)x; (void)y;
++    if (d) drag_look((WlClipState *)d);
++}
++static void wl_clip_dd_drop(void *d, struct wl_data_device *dev) {
++    transfuse_window_drop();
++    wl_clip_dd_leave(d, dev);
+ }
+-static void wl_clip_dd_drop(void *d, struct wl_data_device *dev) { (void)d; (void)dev; }
+ 
+ static void wl_clip_dd_selection(void *d, struct wl_data_device *dev, struct wl_data_offer *id) {
+     (void)dev;

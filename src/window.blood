@@ -1,4 +1,4 @@
-/// What Blood's ui package doesn't do for a Mac window. Only `fit`, `hold`, `inside`, `light` and `console` do something on Windows, and nothing does on Linux.
+/// What Blood's ui package doesn't do for a Mac window. Only `fit`, `hold`, `inside`, `light` and `console` do something on Windows, and nothing does on Linux. `dragging` and `dropped` work on all three.
 namespace transfuse.app
 
 extern service MacWindow {

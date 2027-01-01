@@ -19,6 +19,7 @@ printf 'GET http://127.0.0.1:8765/users\n' > "$box/Test.http"
 printf 'GET http://127.0.0.1:8765/users\n' > "$box/Shop/List.http"
 printf 'GET http://127.0.0.1:8765/teapot\n' > "$box/Shop/Teapot.http"
 echo off > "$box/.updates"
+printf '%s' '{"info": {"name": "Dropped"}, "item": [{"name": "Users", "request": "http://a.test/users"}]}' > "$home/my é file.json"
 cat > "$home/steps" <<STEPS
 system dark
 mark $home/open
@@ -89,6 +90,12 @@ mark $home/light
 key 43 , cmd
 click 952 148
 key 43 , cmd
+over $home/my é file.json
+wait .3
+mark $home/over
+drop
+wait .5
+mark $home/dropped
 frame $home/size1
 double 120 20
 wait .8
@@ -103,7 +110,7 @@ STEPS
 open -g -n --env HOME="$home" --env STEPS="$home/steps" --env DYLD_INSERT_LIBRARIES="$home/inside.dylib" "$app"
 wait_for pgrep -f "$app/Contents/MacOS/transfuse" || fail opening
 pid=$(pgrep -nf "$app/Contents/MacOS/transfuse")
-for name in open sent run word typed stream checks live closed history settings light-settings light; do
+for name in open sent run word typed stream checks live closed history settings light-settings light over dropped; do
     wait_for test -f "$home/$name" || fail "reaching $name"
     # Only the app's own window. It needs the Screen Recording permission, and the test goes on without it.
     # macOS doesn't redraw a window behind others until it is pictured, so the first picture can be old.
@@ -117,5 +124,6 @@ echo "$(seen)"
 [ "$(cat "$home/size1")" = "$(cat "$home/size3")" ] && [ "$(cat "$home/size1")" != "$(cat "$home/size2")" ] || fail 'a double-click on the top of the window'
 [ "$(cat "$box/.theme")" = Dark ] || fail 'keeping the appearance'
 [ "$(wc -l < "$box/.history")" -eq 6 ] || fail 'keeping the history'
+[ -f "$box/Dropped/Users.http" ] || fail 'importing a file that was dropped on the window'
 grep -rq 'changed=1' "$box" || fail 'saving on close'
 echo "RESULT everything worked"
