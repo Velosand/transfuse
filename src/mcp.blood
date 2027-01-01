@@ -368,6 +368,7 @@ priv fn is_host_port(head: str) -> bool {
         c
     }
     let port = head[from_ + 1..head.len()]
+    if port.starts_with("{{") && port.ends_with("}}") { return true }
     if port.is_empty() || port.len() > 5 { return false }
     for i in 0..port.len() {
         let b = port.byte(i)
