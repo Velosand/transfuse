@@ -54,7 +54,8 @@ priv fn excerpt(body: [u8], at: u64) -> str {
     let part = body[start..end]
     let text: Option<str> = try std.text.from_utf8_slice(part)
     if text is .Some(t) && !t.contains("\0") {
-        return "${if start > 0 { "…" } else { "" }}${t.replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")}${if end < body.len() { "…" } else { "" }}"
+        let line = t.replace("\\", "\\\\").replace("\r", "\\r").replace("\n", "\\n").replace("\t", "\\t")
+        return "${if start > 0 { "…" } else { "" }}$line${if end < body.len() { "…" } else { "" }}"
     }
     "0x${hex(body[at])}"
 }

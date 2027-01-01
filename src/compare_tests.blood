@@ -38,6 +38,7 @@ test "a pin leaves with the request or the environment and can't start from a st
         tell(mut s, .Send)
         s.arrived(transfuse.Reply { status: 204 })
         tell(mut s, .PinReply)
+        tell(mut s, .Open(0))
         assert s.pin is .Some(_)
         tell(mut s, .Open(1))
         assert s.pin is .None
@@ -71,4 +72,10 @@ test "the first change can be inside a letter, at the end or in a file" {
     assert pin.before == "(end of body)" && pin.after == "é\\n"
     pin.compare(transfuse.Reply { status: 200, body: [255, 0] })
     assert pin.after == "0xff"
+}
+
+test "a line break and a typed backslash look different" {
+    let pin = Pin { status: 200, micros: 0, size: 7, body: std.bytes.of_str("one\ntwo") }
+    pin.compare(json_reply("one\\ntwo"))
+    assert pin.before == "one\\ntwo" && pin.after == "one\\\\ntwo"
 }

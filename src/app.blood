@@ -1441,6 +1441,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Find(t) => s.find = move t
         .Open(i) => {
+            // Clicking the selected request needn't put the reply away and lose its pin.
+            if s.open == .Some(i) && s.pin is .Some(_) { return }
             // Saving can change the order of the list, so find the request again by its name.
             let name = s.saved[i].name.clone()
             if !s.leave() { return }
