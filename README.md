@@ -46,7 +46,7 @@ irm https://transfuseapp.com/install.ps1 | iex
 
 Run it again to update. Or get the app from [the website](https://transfuseapp.com/download/), which also says how to install and remove it, or from [Releases](https://github.com/s-kris/transfuse/releases).
 
-- **Mac:** Apple silicon, macOS 15 or later.
+- **Mac:** Apple silicon, macOS 15 or later. Intel Macs with macOS 15 or later are in beta.
 - **Windows (beta):** Windows 10 or 11, x64.
 - **Linux (beta):** x64, on Ubuntu 24.04, Debian 13 or newer, or another system with glibc 2.38 or newer.
 

@@ -6,6 +6,7 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Added
 
+- Transfuse runs on Macs with an Intel chip and macOS 15 or later. Download `transfuse-mac-x86_64.dmg`, or use the install command, which now picks the right app for your Mac. This version is in beta. Before, there was only an app for Apple silicon. Thanks to kacmazm for trying it out.
 - **0.32.0:** Compare two replies. Click Pin reply under a reply, change the request if you like, and send it again. The app shows both statuses and times, and for JSON up to 64 KB it marks each changed line in red and green. The pin is only kept in memory. Before, you had to copy the first reply into another app. Thanks to Velosand.
 - **0.31.0:** The Runner. Click Runner at the bottom of the list, tick requests from any folder, and drag them into order. You can run them several times, wait between requests, stop after a failure, and choose requests that are always sent last. Save the order as a list, which also works in `transfuse run`, and save the results as JUnit or JSON. A run of a folder has the same settings. Before, the window could only send a whole folder in the order of its names. Thanks to royhananwar for the idea.
 - **0.31.0:** Scripts can use `pm.execution.skipRequest()` to leave out a request and `pm.execution.setNextRequest()` to choose the next one, as in Postman. This works in the window, in `transfuse run` and for AI tools. Before, the first one stopped the script with an error, and the second one did nothing.
