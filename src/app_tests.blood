@@ -301,6 +301,9 @@ test "requests that were sent are in the history, and open again" {
         tell(mut again, .Url("d.test"))
         sent(mut again, 200)
         assert again.past.is_empty() && !App.start("/box").keep_past
+        // A window opened before it was turned off records nothing either.
+        transfuse.add_past("/box", mut again.past, transfuse.Sent.of("late", transfuse.Request { url: "late.test" }))
+        assert again.past.is_empty() && std.sys.Fs.read_text("/box/.history")? == "off\n" && !App.start("/box").keep_past
         tell(mut again, .KeepHistory(true))
         assert App.start("/box").keep_past
     }
