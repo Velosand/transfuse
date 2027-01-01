@@ -1375,8 +1375,10 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     let pin = s.can_pin()
     let separate = pin && (foot == 0.0 || w < 410.0)
-    let room = h - notice - foot - comparison - if separate { LOOKS_H } else { 0.0 }
+    let picked = foot > 0.0 && s.picked_json is .Some(_)
+    let room = h - notice - foot - comparison - (if picked { 62.0 } else { 0.0 }) - if separate { LOOKS_H } else { 0.0 }
     pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, std.num.max(room, 0.0), s.mono())
+    if picked && s.picked_json is .Some(j) { json_actions(s, mut v, j, w) }
     if separate {
         v.row("pin", ui.Box { h: .Fixed(LOOKS_H), align: .Center }) { mut v =>
             ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply)
@@ -1396,6 +1398,28 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.field("filter", "Filter: items[0].name", s.filter, ui.FieldSpec { h: .Fixed(24.0), ..small_field(p, mut v, s.filter.is_empty()) }, { move t => Msg.Filter(move t) })
         } else { v.space() }
         if pin && !separate { ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply) }
+    }
+}
+
+priv fn json_actions(s: App, mut v: ui.View<Msg>, j: JsonPick, w: f32) {
+    let p = s.paint()
+    let row = ui.Box { h: .Fixed(31.0), align: .Center, gap: 10.0, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(10.0, 0.0) }) }
+    v.row("path", row) { mut v =>
+        v.text_box("name", j.path, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(p.property)), font: ui.Font.sized(12.0, ui.FACE_MONO) }))
+        link(p, mut v, "dismiss", "Done", .DismissPick)
+    }
+    v.row("actions", row) { mut v =>
+        if s.pick_name is .Some(t) {
+            v.field("name", "Variable name", t, small_field(p, mut v, t.is_empty()), { move x => Msg.PickName(move x) })
+            if !s.previous_reply() && valid_pick_name(t.trim()) { link(p, mut v, "save", "Save rule", .SaveVariable) }
+        } else {
+            link(p, mut v, "path", if w < 360.0 { "Path" } else { "Copy path" }, .CopyPath)
+            link(p, mut v, "value", if w < 360.0 { "Value" } else { "Copy value" }, .CopyValue)
+            if j.simple {
+                link(p, mut v, "filter", "Filter", .PickFilter)
+                if !s.previous_reply() { link(p, mut v, "save", "Variable", .PickVariable) }
+            }
+        }
     }
 }
 
@@ -1429,7 +1453,17 @@ priv fn compare_replies(s: App, mut v: ui.View<Msg>, pin: Pin, r: Result, w: f32
         let latest = if r.status == 0 { "No reply" } else { "${r.status} · ${transfuse.time_text(r.micros)}" }
         v.text_box("comparison-times", "${pin.status} · ${transfuse.time_text(pin.micros)}    →    $latest", .Fill, .Fixed(HINT_H), quiet)
     }
-    if s.viewing is .Diff && pin.removed + pin.added > 0 { return height }
+    if s.viewing is .Diff && !s.changes.starts.is_empty() {
+        let n = s.changes.starts.len()
+        v.row("navigate", ui.Box { h: .Fixed(30.0), align: .Center, gap: 8.0, style: bar }) { mut v =>
+            link(p, mut v, "previous", if tight { "Prev" } else { "Previous" }, .ChangeJump(true))
+            v.text("at", if s.changes.at is .Some(i) { "${i + 1} / $n" } else { if n == 1 { "1 change" } else { "$n changes" } }, v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
+            link(p, mut v, "next", "Next", .ChangeJump(false))
+            v.space()
+            link(p, mut v, "context", if s.changes.full.is_empty() { "Changes only" } else { "Show all" }, .ChangeContext)
+        }
+        return height + 30.0
+    }
     let note = if s.viewing is .Pinned {
         if pin.size > pin.body.len() { "First 64 KB of ${transfuse.size_text(pin.size)}" } else if pin.size == 0 { "No body" } else { "" }
     } else if pin.summary.is_empty() { "Send again to compare" } else if diff && s.viewing is .Reply { "" } else { pin.summary.clone() }
@@ -1801,13 +1835,40 @@ priv fn row_field(p: Paint, mut v: ui.View<Msg>, empty: bool, live: bool) -> ui.
 /// The Variables tab: whose values it shows, and the values.
 priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
+    if s.sources is .Some(items) {
+        v.row("source-title", bar_box(p, mut v)) { mut v =>
+            v.text("title", "Variable sources", v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }))
+            v.space()
+            link(p, mut v, "back", "Done", .Sources)
+        }
+        let scopes = s.scopes()
+        let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+        v.scroll("sources", ui.Box { h: .Fixed(h - p.bar_h()), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.all(14.0) }) }) { mut v =>
+            if items.is_empty() { v.text_box("none", "Use {{name}} in the address, headers or body to see its source here.", .Fill, .Hug, quiet) }
+            for i in 0..items.len() {
+                let item = items[i]
+                v.col("source$i", ui.Box { h: .Hug, gap: 5.0 }) { mut v =>
+                    v.row("label", ui.Box { h: .Hug, gap: 6.0 }) { mut v =>
+                        v.text_box("name", item.name, .Fill, .Hug, v.style(ui.Style { color: .Some(rgb(p.property)), font: s.mono() }))
+                        for k in 0..scopes.len() { if scopes[k].0 == item.source { link(p, mut v, "edit", "Edit source", .Choose(.Scope, k)) } }
+                    }
+                    if !item.value.is_empty() { v.text_box("value", shown_value(item.value), .Fill, .Hug, v.style(ui.Style { color: .Some(rgb(p.ink)), font: s.mono() })) }
+                    v.text_box("from", if item.source.is_empty() { "No value" } else { item.source.clone() }, .Fill, .Hug, quiet)
+                    if !item.others.trim().is_empty() { v.text_box("other", "Overrides  ${item.others.trim()}", .Fill, .Hug, quiet) }
+                    v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
+                }
+            }
+        }
+        return
+    }
     let rules = transfuse.rules_in(s.headers.text)
     // A few rules show at once, and the others scroll.
     let below = if s.on_socket() { 0.0 } else { HINT_H * 2.0 + std.num.min(rules.len() + 1, 3).to_f32() * 34.0 + 8.0 }
     let h = h - below
     v.col("vars", ui.Box { w: .Fixed(w), h: .Fixed(h + below) }) { mut v =>
         v.row("scope", ui.Box { h: .Fixed(p.bar_h()), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
-            v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.42) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
+            link(p, mut v, "sources", "Sources", .Sources)
+            v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.36) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
             if s.on_env() {
                 v.field("name", "Name", s.env_name, small_field(p, mut v, s.env_name.is_empty()), { move t => Msg.EnvName(move t) })
                 ui.kit.button(mut v, "delete", if s.sure_env { "Sure?" } else { "Delete" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .DeleteEnv)
@@ -2051,12 +2112,14 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, gutter: f3
     let line = (e.y + top - transfuse.PAD) / p.lh
     let col = std.num.max((e.x - gutter) / p.cw, 0.0) + skip.to_f32()
     let act: transfuse.Act = match e.kind {
+        .Down { button: .Right, .. } if which is .Reply => .Press { row: line, col, clicks: 1, extend: false }
         .Down { button: .Left, .. } if e.x < gutter && e.x >= gutter - 14.0 => .Fold { row: line }
         .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
         .Move => {
             if !pressed { return .Pass }
             .Drag { row: line, col }
         }
+        .Up { button: .Right } if which is .Reply => .Release
         .Up { button: .Left } | .Cancel => .Release
         .Wheel { dx, dy, .. } => .Wheel { dx, dy }
         .Text { text } => .Insert { text: text.clone() }

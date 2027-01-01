@@ -354,6 +354,8 @@ Click **Pin reply** under the reply to an HTTP request. Change a parameter if yo
 
 For two JSON objects or lists up to 64 KB, **Diff** shows the changes right in the reply. A red line with a minus comes from the pinned reply. A green line with a plus comes from the latest one. A changed value has both lines. The app matches fields by name and list items by position. The order of fields and spaces between them don't count. Writing a number differently does.
 
+Use Previous and Next in Diff to jump between groups of changed lines. Changes only hides unchanged lines and Show all brings them back. Copy takes the view on show.
+
 Click **Pinned** or **Latest** to read either body on its own. Find and Copy work on the view you're reading. Latest keeps your choice of format and Filter. With a filter, the latest reply stays on show until you choose Diff or Pinned, which show unfiltered values.
 
 For other replies, including broken JSON and documents too large or deep to lay out together, the app compares the first 64 KB as they came. If only that part matches, it says so. The pin keeps at most those 64 KB.
@@ -368,6 +370,8 @@ Under a reply, choose how to show it. The request isn't sent again.
 - **Raw** is the text as the server sent it.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
 - **Base64** shows the bytes as one long line of letters, to copy an image or another file into JSON or a web page. It works for replies up to 10 MB.
+
+Click a field in an unfiltered JSON reply up to 1 MB to copy its path or value. For simple paths you can also filter the reply or click Variable and name a rule for future sends. Done closes the actions.
 
 To see only a part of a JSON reply, type its path in Filter, beside these:
 
@@ -774,6 +778,8 @@ In a run of a folder, on the command line and from an AI tool, a stream that doe
 2. Give it a name and write one value a line, such as `host=api.example.com`.
 3. Use the value in an address, header or body as `{{host}}`.
 4. To switch, choose another environment from the same menu.
+
+In Variables, click Sources to see which definition wins for each name in the address, headers and body. Edit source opens the winning file. Private, secret and runtime values are masked. This snapshot describes the request before scripts run.
 
 When you type `{{`, the app lists the names that fit, with their values. Press Return or Tab to take one, or click it. The values of names such as `password` or `token` aren't shown.
 
