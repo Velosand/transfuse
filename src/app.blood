@@ -665,7 +665,7 @@ priv fn App.jump(mut s: App, back: bool, stay: bool) {
         .Some(.After) => s.after.jump(back, stay)
         .Some(.Graph) => s.query.jump(back, stay)
         .Some(.GraphVars) => s.query_vars.jump(back, stay)
-        .Some(.Reply) => s.reply.jump(back, stay)
+        .Some(.Reply) => { s.dismiss_pick(); s.reply.jump(back, stay) }
         .Some(.Pinned) => s.pinned.jump(back, stay)
         .Some(.Diff) => s.diff.jump(back, stay)
         .Some(.ReplyHead) => s.reply_head.jump(back, stay)
@@ -2279,6 +2279,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
+    if which is .Reply && (act is .Key { .. } || act is .Drag { .. }) { s.dismiss_pick() }
     if which is .Reply && act is .Press { .. } {
         s.dismiss_pick()
         if s.has_looks() && s.filter.trim().is_empty() && s.reply.lang == "json" {
