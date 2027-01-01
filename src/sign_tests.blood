@@ -74,5 +74,6 @@ test "what a sign-in service can answer" {
     assert answered("{\"error\":\"invalid_client\"}") is .Err(why) && why == "invalid_client"
     assert answered("<html>") is .Err(why) && why.contains("status 200")
     assert port_of("http://localhost:8425/callback") == .Some(8425) && port_of("http://127.0.0.1/x") == .Some(80)
+    assert port_of("http://localhost:8425?a=1") == .Some(8425) && port_of("http://127.0.0.1:8425#frag") == .Some(8425) && port_of("http://localhost?8425") == .Some(80) && port_of("http://127.0.0.1#9000") == .Some(80)
     for bad in ["https://localhost:1/x", "http://evil.test:80/", "http://localhost.evil.test:80/", "http://localhost:99999/", "http://localhost:/", ""] { assert port_of(bad) is .None }
 }

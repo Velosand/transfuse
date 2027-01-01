@@ -231,8 +231,10 @@ priv fn port_of(url: str) -> Option<u16> {
     let rest = url[7..url.len()].clone()
     let host = host_of(rest)
     if host != "localhost" && host != "127.0.0.1" { return .None }
-    let end = rest.find("/") ?? rest.len()
+    let end = rest.len()
+    for stop in ["/", "?", "#"] { end = std.num.min(end, rest.find(stop) ?? end) }
     if end == host.len() { return .Some(80) }
+    if rest.byte(host.len()) != 58 { return .None }
     let port: Option<u64> = try std.num.parse_u64(rest[host.len() + 1..end])
     if port is .Some(n) && n > 0 && n < 65536 { .Some(n.to_u16()) } else { .None }
 }
