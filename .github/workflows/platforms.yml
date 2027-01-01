@@ -28,11 +28,11 @@ env:
 jobs:
   linux:
     if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'linux'
-    # The tests and the app run beside each other, each on a machine of its own.
+    # The tests and the app run beside each other, each on a machine of its own. A third one builds an old app for update.yml.
     strategy:
       fail-fast: false
       matrix:
-        part: [test, app]
+        part: [test, app, old]
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     steps:
@@ -53,7 +53,7 @@ jobs:
           sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade clang-19 lld-19 patchelf libwayland-dev wayland-protocols libxcb1-dev 'libxcb-*-dev' \
             libxkbcommon-dev libxkbcommon-x11-dev libfreetype-dev libharfbuzz-dev libfontconfig-dev libdbus-1-dev
           # What using the app needs can arrive while the app is being built.
-          if [ ${{ matrix.part }} = app ]; then
+          if [ ${{ matrix.part }} != test ]; then
             nohup sh -c 'sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade \
               mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox xdotool xclip zenity imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
           fi
@@ -75,13 +75,13 @@ jobs:
       - run: blood pkg fetch
       # The small one goes in the place of the one that was downloaded.
       - uses: actions/cache@v6
-        if: matrix.part == 'app'
+        if: matrix.part != 'test'
         id: wgpu
         with:
           path: ${{ runner.temp }}/wgpu
           key: wgpu-${{ runner.os }}-${{ hashFiles('tools/wgpu.sh') }}
       - name: Build a small graphics library
-        if: matrix.part == 'app' && steps.wgpu.outputs.cache-hit != 'true'
+        if: matrix.part != 'test' && steps.wgpu.outputs.cache-hit != 'true'
         run: sh tools/wgpu.sh "$RUNNER_TEMP/wgpu"
       - name: Test, with a real server
         if: matrix.part == 'test'
@@ -93,8 +93,11 @@ jobs:
           CC=/usr/lib/llvm-19/bin/clang sh tools/engine.sh build/transfuse-scripts
           python3 tests/scripts.py build/transfuse-scripts
           TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
+      - name: Make it an old app
+        if: matrix.part == 'old'
+        run: sh tests/old-app.sh ${{ inputs.only != 'release' && 'test' || '' }}
       - name: Build
-        if: matrix.part == 'app'
+        if: matrix.part != 'test'
         run: |
           mkdir -p build/transfuse
           sudo cp "$RUNNER_TEMP/wgpu/libwgpu_native.so" /usr/local/lib/
@@ -114,11 +117,14 @@ jobs:
           until [ -s "$RUNNER_TEMP/tools.done" ]; do sleep .2; done
           [ "$(cat "$RUNNER_TEMP/tools.done")" = 0 ] || { cat "$RUNNER_TEMP/tools.log"; exit 1; }
       - name: Pack it
-        if: matrix.part == 'app'
+        if: matrix.part != 'test'
         run: |
           curl -fsSL -o "$RUNNER_TEMP/runtime" https://github.com/AppImage/type2-runtime/releases/download/20251108/runtime-x86_64
           echo "2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d  $RUNNER_TEMP/runtime" | sha256sum -c
           sh tools/pack-linux.sh "$RUNNER_TEMP/runtime"
+      - name: Install it
+        if: matrix.part == 'app'
+        run: |
           sudo apt-get install -yq --no-install-recommends ./build/transfuse-linux-x86_64.deb
           desktop-file-validate /usr/share/applications/transfuse.desktop
           docker pull -q fedora:43 > /dev/null &
@@ -153,14 +159,19 @@ jobs:
             build/*.deb
             build/*.rpm
             build/*.AppImage
+      - uses: actions/upload-artifact@v7
+        if: matrix.part == 'old'
+        with:
+          name: old-linux
+          path: build/*.AppImage
 
   windows:
     if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'windows'
-    # The tests and the app run beside each other, each on a machine of its own.
+    # The tests and the app run beside each other, each on a machine of its own. A third one builds an old app for update.yml.
     strategy:
       fail-fast: false
       matrix:
-        part: [test, app]
+        part: [test, app, old]
     runs-on: windows-2025
     timeout-minutes: 15
     steps:
@@ -201,8 +212,12 @@ jobs:
           # Removing a client certificate also removes what Windows kept of it.
           $left = @(Get-ChildItem Cert:\CurrentUser\Transfuse) + @(Get-ChildItem "$env:APPDATA\Microsoft\Crypto\Keys" -Force -ErrorAction SilentlyContinue)
           if ($left) { $left; throw 'A client certificate was left behind' }
+      - name: Make it an old app
+        if: matrix.part == 'old'
+        shell: bash
+        run: sh tests/old-app.sh ${{ inputs.only != 'release' && 'test' || '' }}
       - name: Build
-        if: matrix.part == 'app'
+        if: matrix.part != 'test'
         run: |
           # `--lto full` asks for these two functions, and for what unpacks the shaders, once it is too late to find them.
           $env:LINK = '/INCLUDE:__truncsfhf2 /INCLUDE:__extendhfsf2 cabinet.lib'
@@ -277,6 +292,11 @@ jobs:
             build/*.zip
             build/*-setup.exe
             build/*.msi
+      - uses: actions/upload-artifact@v7
+        if: matrix.part == 'old'
+        with:
+          name: old-windows
+          path: build/*-setup.exe
 
   # Blood has no compiler for Intel Macs, so an Apple silicon Mac builds the app and an Intel one uses it.
   mac-intel-build:
@@ -315,6 +335,72 @@ jobs:
         with:
           name: mac-intel-app
           path: build/transfuse-mac-x86_64.zip
+
+  # The old apps for update.yml.
+  mac-old:
+    if: inputs.only == 'all' || inputs.only == 'release'
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Blood
+        run: |
+          cd "$RUNNER_TEMP"
+          curl -fsSLO "$BLOOD/blood-0.0.25-macos-arm64.tar.gz"
+          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
+          mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
+          dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
+      - run: blood pkg fetch
+      - uses: actions/cache@v6
+        id: llvm
+        with:
+          path: .toolchain
+          key: llvm-${{ hashFiles('tools/toolchain.sh') }}
+      - name: Get the compiler for a small app
+        if: steps.llvm.outputs.cache-hit != 'true'
+        run: sh tools/toolchain.sh
+      - name: Build
+        env:
+          DEVELOPER_DIR: /Applications/Xcode_16.2.app
+        run: |
+          sh tests/old-app.sh ${{ inputs.only != 'release' && 'test' || '' }}
+          sh tools/bundle.sh
+          sh tools/bundle.sh intel
+          ditto -c -k --keepParent build/Transfuse.app build/old-mac-arm64.zip
+          ditto -c -k --keepParent build/intel/Transfuse.app build/old-mac-x86_64.zip
+      - uses: actions/upload-artifact@v7
+        with:
+          name: old-mac
+          path: build/old-mac-*.zip
+
+  # A list like the one in release.yml, signed with the key of the tests.
+  list:
+    if: inputs.only == 'all'
+    needs: [linux, windows, mac-intel-build, mac-arm, mac-old]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          path: all
+      - run: |
+          mkdir files
+          cp all/linux/*.AppImage all/windows/*-setup.exe all/mac-arm/transfuse-mac-arm64.zip all/mac-intel-app/transfuse-mac-x86_64.zip files/
+          version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
+          { echo "transfuse $version"; (cd files && sha256sum -- *); } > list
+          # This key is no secret. It is the number 7, 32 times.
+          printf -- '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH\n-----END PRIVATE KEY-----\n' > test.pem
+          openssl pkeyutl -sign -rawin -inkey test.pem -in list -out signature
+          { cat list; echo "signature $(base64 -w0 signature)"; } | tee files/transfuse-update.txt
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: files/*
+
+  update:
+    needs: list
+    uses: ./.github/workflows/update.yml
 
   # Uses the app on Apple silicon.
   mac-arm:

@@ -12,10 +12,15 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - id: version
+        run: |
+          sed -n 's/^ *version: "\(.*\)"/version=\1/p' package.blood >> "$GITHUB_OUTPUT"
       - run: python3 tools/release.py ${{ github.ref_type == 'tag' && '"$GITHUB_REF_NAME"' || '' }} > notes.md
       - run: cat notes.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
@@ -114,6 +119,55 @@ jobs:
           name: mac-signed-${{ matrix.chip }}
           path: signed/*
 
+  # Takes the files of the release, and signs a list of them. The app only installs what is in such a list. See src/install.blood.
+  # Like sign-mac, it runs nothing from the repository.
+  sign-list:
+    needs: [check, sign-mac]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: all
+      - name: Take the files of the release
+        run: |
+          mkdir files
+          for name in windows/transfuse-windows-x86_64.zip windows/transfuse-windows-x86_64-setup.exe windows/transfuse-windows-x86_64.msi \
+            linux/transfuse-linux-x86_64.tar.gz linux/transfuse-linux-x86_64.deb linux/transfuse-linux-x86_64.rpm linux/transfuse-linux-x86_64.AppImage; do
+            cp "all/$name" files/
+          done
+          cp all/mac-signed-*/transfuse-mac-*.dmg all/mac-signed-*/transfuse-mac-*.zip files/
+          [ "$(ls files | wc -l)" = 11 ]
+          ls -l files
+      - name: Sign the list
+        env:
+          KEY: ${{ secrets.UPDATE_KEY }}
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          { echo "transfuse $VERSION"; (cd files && sha256sum -- *); } > list
+          # The key as it is, or as Base64.
+          case "$KEY" in -----*) printf '%s\n' "$KEY" ;; *) printf %s "$KEY" | base64 -d ;; esac > "$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -sign -rawin -inkey "$RUNNER_TEMP/key.pem" -in list -out signature
+          openssl pkey -in "$RUNNER_TEMP/key.pem" -pubout -out public.pem
+          rm "$RUNNER_TEMP/key.pem"
+          openssl pkeyutl -verify -rawin -pubin -inkey public.pem -in list -sigfile signature
+          { cat list; echo "signature $(base64 -w0 signature)"; } | tee files/transfuse-update.txt
+      - name: Remove the key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/key.pem"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release
+          path: files/*
+
+  # An old app updates itself to this version, on each system. It takes the signed list only if the key belongs to the one in the app.
+  update:
+    needs: sign-list
+    uses: ./.github/workflows/update.yml
+
   # Opens the signed app like a downloaded one, and uses it. macOS allows a signed app less than one without a signature.
   use-signed-mac:
     needs: sign-mac
@@ -132,6 +186,9 @@ jobs:
         with:
           name: mac-signed-${{ matrix.chip }}
           path: signed
+      - name: Can it take the place of an old one?
+        run: |
+          bash tests/place-mac.sh "signed/$FILE.zip" "$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)"
       - name: Does macOS accept it?
         run: |
           mark="0083;$(printf %x "$(date +%s)");Safari;"
@@ -163,7 +220,7 @@ jobs:
           path: build/*.png
 
   draft:
-    needs: use-signed-mac
+    needs: [use-signed-mac, update]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -171,16 +228,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          path: all
-      - name: Take the files of the release
-        run: |
-          mkdir files
-          for name in windows-x86_64.zip windows-x86_64-setup.exe windows-x86_64.msi \
-            linux-x86_64.tar.gz linux-x86_64.deb linux-x86_64.rpm linux-x86_64.AppImage; do
-            cp all/*/"transfuse-$name" files/
-          done
-          cp all/mac-signed-*/transfuse-mac-*.dmg all/mac-signed-*/transfuse-mac-*.zip files/
-          ls -l files
+          name: release
+          path: files
+      - uses: actions/download-artifact@v8
+        with:
+          name: notes
+          path: notes
       - name: Make the draft
         if: github.ref_type == 'tag'
         env:
@@ -191,5 +244,5 @@ jobs:
           case "$(gh release view "$GITHUB_REF_NAME" --json isDraft -q .isDraft 2>/dev/null)" in
             true) gh release upload "$GITHUB_REF_NAME" files/* --clobber ;;
             false) echo "$GITHUB_REF_NAME is published already"; exit 1 ;;
-            *) gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Transfuse ${GITHUB_REF_NAME#v}" --notes-file all/notes/notes.md ;;
+            *) gh release create "$GITHUB_REF_NAME" files/* --draft --verify-tag --title "Transfuse ${GITHUB_REF_NAME#v}" --notes-file notes/notes.md ;;
           esac
