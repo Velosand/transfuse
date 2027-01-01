@@ -10,6 +10,7 @@ hand() { "$home/hand" "$@"; }
 shot() { screencapture -x "$out/$1.png"; }
 fail() { shot failed; cat "$out/server.txt"; ls -la /Applications ~/Transfuse; echo "FAILED: $1"; exit 1; }
 wait_for() { for _ in $(seq 300); do "$@" >/dev/null 2>&1 && return; sleep .1; done; return 1; }
+asked() { [ "$(grep -c 'GET /latest' "$out/server.txt")" -ge 2 ]; }   # Once by this script
 python3 "$here/web.py" "$web" 2> "$out/server.txt" & server=$!
 trap 'kill $server; pkill -f "$exe" || true' EXIT
 mkdir -p ~/Transfuse
@@ -18,11 +19,13 @@ echo off > ~/Transfuse/.usage   # Answers the notice that would be in the place 
 echo 'GET http://127.0.0.1:8766/latest' > ~/Transfuse/Mine.http
 ditto -x -k "$old" /Applications
 ditto -x -k "$web/v$version/transfuse-mac-$(uname -m).zip" "$home/new"
+# The app asks only once a day, so the server has to be there first.
+wait_for curl -fs http://127.0.0.1:8766/latest || fail 'starting the server'
 open -n "$app"
 wait_for pgrep -f "$exe" || fail 'opening the old app'
 first=$(pgrep -f "$exe")
 wait_for hand window "$first" || fail 'showing the old app'
-wait_for grep -q 'GET /latest' "$out/server.txt" || fail 'asking for a new version'
+wait_for asked || fail 'asking for a new version'
 sleep 3; shot before
 read -r left top _ height < <(hand window "$first")
 # The first click can get lost while macOS still shows something of its own.

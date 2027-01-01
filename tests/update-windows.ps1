@@ -39,9 +39,11 @@ if ((Start-Process $Old "/S /D=$home_of" -Wait -PassThru).ExitCode) { throw 'Ins
 Expand-Archive "$Web\v$Version\transfuse-windows-x86_64.zip" new
 $want = (Get-FileHash new\Transfuse.exe).Hash
 if ((Get-FileHash "$home_of\Transfuse.exe").Hash -eq $want) { throw 'The old app is the new one' }
+# The app asks only once a day, so the server has to be there first.
+if (!(WaitFor { curl.exe -s http://127.0.0.1:8766/latest })) { Fail 'starting the server' }
 $p = Start-Process "$home_of\Transfuse.exe" -PassThru
 if (!(WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 })) { Fail 'opening the old app' }
-if (!(WaitFor { (Asked) -match 'GET /latest' })) { Fail 'asking for a new version' }
+if (!(WaitFor { [regex]::Matches((Asked), 'GET /latest').Count -ge 2 })) { Fail 'asking for a new version' }
 Start-Sleep 3; Shot before
 [void][Win]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep -Milliseconds 200
 $foot = [Win]::Foot($p.MainWindowHandle)
