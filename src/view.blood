@@ -434,7 +434,7 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
             border: .Some(rgb(p.edge)), border_w: 1.0, radius: 6.0
         })
         v.field("find", if s.on_past { "Search or status:4xx" } else { "Search" }, s.find, ui.FieldSpec { h: .Fixed(28.0), style: find }, { move t => Msg.Find(move t) })
-        if !s.find.trim().is_empty() { v.on_key(.Enter, ui.Mods {}, .OpenFirst) }
+        if s.on_past || !s.find.trim().is_empty() { v.on_key(.Enter, ui.Mods {}, .OpenFirst) }
         let hint = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
         if s.on_past {
             v.scroll("past", ui.Box { h: .Fill, gap: 1.0 }) { mut v => past(s, mut v) }

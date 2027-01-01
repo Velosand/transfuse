@@ -567,6 +567,9 @@ test "Return in History opens the newest match for both filters without sending"
         r.click(40.0, 740.0 - 24.0)
         assert r.press(root_id().child("side").child("filters").child("Errors"))
         r.click(100.0, SIDE_TOP + 52.0)
+        r.does(.Key { key: .Enter })
+        assert r.s.url == "d.test/orders" && !r.s.sending
+        r.click(100.0, SIDE_TOP + 52.0)
         r.type_text("method:GET users")
         r.does(.Key { key: .Enter })
         assert r.s.url == "b.test/users" && !r.s.sending && r.s.past.len() == 4

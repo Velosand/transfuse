@@ -34,7 +34,8 @@ test "history terms narrow the result together and don't search private headers"
     assert matches_sent(p, "method:post status:4xx users slower:500ms", .Errors)
     assert matches_sent(p, "status:401 accounts", .Slow)
     for q in ["method:get", "status:5xx", "hidden", "slower:ms", "slower:1024"] { assert !matches_sent(p, q, .All) }
-    assert matches_sent(transfuse.Sent { micros: 500001, ..p }, "slower:500ms", .All)
+    p.micros = 500001
+    assert matches_sent(p, "slower:500ms", .All)
     assert !matches_sent(p, "", .Success)
     let socket = transfuse.Sent { url: "ws://localhost", status: 0, ..p }
     assert matches_sent(socket, "method:ws", .All) && !matches_sent(socket, "status:err", .All) && !matches_sent(socket, "", .Errors)
