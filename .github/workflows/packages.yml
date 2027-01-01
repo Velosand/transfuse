@@ -43,6 +43,10 @@ jobs:
           '@ | Set-Content try.ps1
       - name: winget
         if: matrix.manager == 'winget'
+        timeout-minutes: 3
+        env:
+          # winget trusts a file from its own list, but not one from a manifest on the disk. Windows would ask about it, and nobody is here to answer.
+          SEE_MASK_NOZONECHECKS: 1
         run: |
           # The machine has an old winget, which doesn't know the newest form of a manifest.
           Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
