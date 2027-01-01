@@ -26,6 +26,8 @@ fn App.change_ignored(mut s: App, restore: bool) {
     }
     s.pin = .Some(move pin)
     let body = if s.raw is .Some(raw) { raw.clone() } else { std.bytes.of_str(s.reply.text) }
+    let compact = !s.changes.full.is_empty()
     s.compare(transfuse.Reply { status: r.status, body })
     if !s.diff.text.is_empty() { s.viewing = .Diff }
+    if compact { s.change_context() }
 }

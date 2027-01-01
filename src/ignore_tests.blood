@@ -21,6 +21,7 @@ test "ignore one nested value across resends and restore without changing the sa
                 s.diff.caret = s.diff.text.find("id")?
                 s.ignore_path = s.path_at_change()
                 tell(mut s, .IgnoreField)
+                assert !s.changes.full.is_empty() && !s.diff.text.contains("meta")
             }
             assert s.pin is .Some(p) && p.added == 1 && p.removed == 1 && p.body == std.bytes.of_str(old)
             assert s.raw == .Some(std.bytes.of_str(text)) && !s.sending

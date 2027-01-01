@@ -1470,7 +1470,7 @@ priv fn compare_replies(s: App, mut v: ui.View<Msg>, pin: Pin, r: Result, w: f32
             v.text("at", if s.changes.at is .Some(i) { "${i + 1} / $n" } else { if n == 1 { "1 change" } else { "$n changes" } }, v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }))
             link(p, mut v, "next", "Next", .ChangeJump(false))
             v.space()
-            if w >= 460.0 && s.ignore_path.is_empty() && pin.ignored.is_empty() { v.text("hint", "Click a change to ignore it", quiet) }
+            if w >= 460.0 && !pin.fields.is_empty() && s.ignore_path.is_empty() && pin.ignored.is_empty() { v.text("hint", "Click a change to ignore it", quiet) }
             link(p, mut v, "context", if s.changes.full.is_empty() { "Changes only" } else { "Show all" }, .ChangeContext)
         }
         return height + 30.0
