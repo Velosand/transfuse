@@ -1,0 +1,30 @@
+namespace transfuse
+
+test "sources follow the same precedence as sending and hide private values" {
+    provide { std.sys.MemFs } {
+        replace_file("/box/variables.env", "host=global")?
+        replace_file("/box/Test.env", "host=test\ntoken=secret")?
+        replace_file("/box/S/N/variables.env", "host=local")?
+        replace_file(private_for("/box/Test.env"), "account=secret")?
+        let r = Request { url: "{{host}}/{{account}}/{{token}}/{{unknown}}" }
+        let more = Map.new<str, str>()
+        let items = origins("/box", "S/N/Get", "Test", more, r)
+        assert items[0].value == "local" && items[0].others.contains("Test.env") && items[0].others.contains("variables.env")
+        assert items[1].value == "••••" && items[2].value == "••••" && items[3].source.is_empty()
+        replace_file("/box/Test.env", "url=https://user:pw@example.com\nbase={{host}}/api")?
+        let details = origins("/box", "S/N/Get", "Test", more, Request { url: "{{base}}", headers: "X: {{url}}\n# Off: {{fake}}" })
+        assert details.len() == 3 && details[1].value == "••••" && details[2].name == "host"
+        replace_file("/box/Test.env", "token={{alias}}\nalias=actual-bearer")?
+        let hidden = origins("/box", "S/N/Get", "Test", more, Request { headers: "Authorization: Bearer {{token}}" })
+        assert hidden.len() == 1 && hidden[0].value == "••••"
+        for request in [Request { url: "https://a.test?token={{alias}}" }, Request { body: "{\"password\":\"{{alias}}\"}" }, Request { body: "password={{alias}}", headers: "Content-Type: application/x-www-form-urlencoded" }] {
+            let masked = origins("/box", "S/N/Get", "Test", more, request)
+            assert masked.len() == 1 && masked[0].value == "••••"
+        }
+        replace_file("/box/Test.env", "base=https://a.test?token={{alias}}\nalias=actual-bearer")?
+        let nested = origins("/box", "S/N/Get", "Test", more, Request { url: "{{base}}" })
+        assert nested.len() == 1 && nested[0].value == "••••"
+        more.insert("host", "runtime")
+        assert origins("/box", "S/N/Get", "Test", more, r)[0].source == "Reply or script"
+    }
+}
