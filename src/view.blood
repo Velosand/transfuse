@@ -433,11 +433,19 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
             font: ui.Font.sized(12.5, ui.FACE_REGULAR), bg: .Some(rgb(p.back)), color: .Some(rgb(if s.find.is_empty() { p.faint } else { p.ink })), caret_ink: .Some(rgb(p.ink))
             border: .Some(rgb(p.edge)), border_w: 1.0, radius: 6.0
         })
-        v.field("find", "Search", s.find, ui.FieldSpec { h: .Fixed(28.0), style: find }, { move t => Msg.Find(move t) })
-        if !s.on_past && !s.find.trim().is_empty() { v.on_key(.Enter, ui.Mods {}, .OpenFirst) }
+        v.field("find", if s.on_past { "Search or status:4xx" } else { "Search" }, s.find, ui.FieldSpec { h: .Fixed(28.0), style: find }, { move t => Msg.Find(move t) })
+        if !s.find.trim().is_empty() { v.on_key(.Enter, ui.Mods {}, .OpenFirst) }
         let hint = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
         if s.on_past {
             v.scroll("past", ui.Box { h: .Fill, gap: 1.0 }) { mut v => past(s, mut v) }
+            if s.keep_past && !s.past.is_empty() {
+                v.row("filters", ui.Box { h: .Fixed(28.0), align: .Center, gap: 2.0 }) { mut v =>
+                    for (label, mode) in [("All", PastFilter.All), ("OK", PastFilter.Success), ("Errors", PastFilter.Errors), ("1s+", PastFilter.Slow)] {
+                        let on = s.past_mode == mode
+                        v.button_styled(label, label, v.style(ui.Style { color: .Some(rgb(if on { p.ink } else { p.name })), bg: .Some(rgb(if on { p.edge } else { p.panel })), hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(6.0, 4.0), font: ui.Font.sized(12.0, ui.FACE_MEDIUM) }), .PastMode(mode))
+                    }
+                }
+            }
             if !s.keep_past { v.text("hint", "The history is off. You can turn it on in Settings.", hint) }
             else if s.past.is_empty() { v.text("hint", "Requests you send are listed here, the newest first.", hint) }
         } else {
@@ -502,7 +510,7 @@ priv fn past(s: App, mut v: ui.View<Msg>) {
     for k in 0..all.len() {
         let i = all.len() - 1 - k
         let sent = all[i]
-        if !find.is_empty() && !transfuse.low(sent.name).contains(find) && !transfuse.low(sent.url).contains(find) { continue }
+        if !matches_sent(sent, find, s.past_mode) { continue }
         if day != .Some(sent.at / 86_400) {
             day = .Some(sent.at / 86_400)
             v.text_box("day${sent.at / 86_400}-$i", transfuse.day_text(sent.at / 86_400, s.today), .Fill, .Fixed(22.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(11.5, ui.FACE_MEDIUM), pad: ui.Insets { left: 8.0, top: 4.0, right: 0.0, bottom: 0.0 } }))
@@ -512,12 +520,14 @@ priv fn past(s: App, mut v: ui.View<Msg>) {
             v.on_click(.Again(i))
             v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, v.style(ui.Style { color: .Some(rgb(method_ink(p, method))), font: ui.Font.sized(10.0, ui.FACE_MONO) }))
             v.text_box("name", sent.url, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) }))
+            if s.past_mode is .Slow || find.contains("slower:") { v.text("time", transfuse.time_text(sent.micros), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(10.0, ui.FACE_REGULAR) })) }
             if method != "WS" {
                 let ink: u32 = if transfuse.went_well(sent.status) { p.green } else { p.red }
                 v.text_box("status", if sent.status == 0 { "Err" } else { "${sent.status}" }, .Fixed(22.0), .Hug, v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(10.0, ui.FACE_MONO) }))
             }
         }
     }
+    if day is .None && !all.is_empty() { v.text("empty", "No matches", v.style(ui.Style { color: .Some(rgb(p.quiet)) })) }
 }
 
 /// How wide the pop-up with the settings is, and how high, if the window has room for that.

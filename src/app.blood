@@ -212,6 +212,7 @@ pub enum Msg {
     Near(bool)
     /// Shows the history in the list, or the saved requests again.
     History
+    PastMode(PastFilter)
     /// Opens a request from the history, by its place in it.
     Again(u64)
     /// Turns the history on or off, which also empties it.
@@ -527,6 +528,7 @@ pub struct App {
     keep_past: bool = true
     /// Whether the list shows them, the one that is being sent, and the day it is.
     on_past: bool = false
+    past_mode: PastFilter = .All
     now_past: Option<transfuse.Sent> = .None
     today: i64 = 0
     show_folder: bool = false
@@ -1389,7 +1391,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if moved && !transfuse.keep_layout(s.folder, s.layout) { s.trouble = "Could not save to ${s.folder}" }
         }
         .Near(on) => s.near = on
-        .History => { s.on_past = !s.on_past; s.find = "" }
+        .History => { s.on_past = !s.on_past; s.find = ""; s.past_mode = .All }
+        .PastMode(mode) => s.past_mode = mode
         .KeepHistory(on) => {
             transfuse.clear_past(s.folder, on)
             s.past = []
@@ -1481,8 +1484,14 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Forget => { s.gone = .None; transfuse.forget_gone(s.folder) }
         .Duplicate => s.duplicate(mut cmds)
         .ToUrl => cmds.focus(url_id())
-        .ToFind => { s.on_past = false; cmds.focus(root_id().child("side").child("find")) }
-        .OpenFirst => { for l in lines(s) { if l.at is .Some(i) { s.update(.Open(i), mut cmds); return } } }
+        .ToFind => { cmds.focus(root_id().child("side").child("find")) }
+        .OpenFirst => if s.on_past {
+            let q = transfuse.low(s.find.trim())
+            for k in 0..s.past.len() {
+                let i = s.past.len() - k - 1
+                if matches_sent(s.past[i], q, s.past_mode) { s.update(.Again(i), mut cmds); return }
+            }
+        } else { for l in lines(s) { if l.at is .Some(i) { s.update(.Open(i), mut cmds); return } } }
         .Step(on) => {
             let n = s.saved.len()
             if n == 0 { return }
