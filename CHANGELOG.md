@@ -2,11 +2,12 @@
 
 ## 2027-01-01
 
-Transfuse 0.30.0 runs scripts before and after a request.
+Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token.
 
 ### Added
 
 - **0.30.0:** Scripts. Open a request, click Scripts, and write JavaScript that runs before it is sent or after its reply. It uses the same `pm` commands as Postman, such as `pm.test`, `pm.expect` and `pm.environment.set`, so you can sign a request or test a reply. Scripts come along in an import from Postman, and stay off until you read them and turn them on for that collection. A script can send another request with `pm.sendRequest`, for example to sign in first, and encrypt with `CryptoJS.AES`. The app lists every request that a script sends. Scripts can't open files. They also run in folders and in `transfuse run`. Packages such as `lodash` aren't there yet. Before, scripts were left out of an import, and a reply could only be tested with checks.
+- **0.30.0:** The app tells you when you typed a password or a token into a request or a variable. Click Keep it private, and the value moves to a private file that git ignores, with a name such as `{{token}}` in its place. Someone who gets the folder from git sees which values are missing and can fill them in privately. Before, only an import did this, so a typed token was easy to commit by accident.
 
 ### Fixed
 
@@ -20,7 +21,6 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
-- **Next:** The app tells you when you typed a password or a token into a request or a variable. Click Keep it private, and the value moves to a private file that git ignores, with a name such as `{{token}}` in its place. Someone who gets the folder from git sees which values are missing and can fill them in privately. Before, only an import did this, so a typed token was easy to commit by accident.
 - **0.29.0:** An import from Postman or Bruno keeps passwords and tokens out of the request files. A typed token becomes a name such as `{{imported_token}}`, and its value goes to a private file, which you can edit under Variables. The import also adds the private files to `.gitignore`. Before, tokens were written into the `.http` and `.env` files, so they were easy to commit by accident.
 - **0.28.0:** The app remembers the size of the window and opens with it the next time. Before, it opened with the same size every time.
 - **0.27.0:** Replies can be shown as Base64. Click Base64 under the reply, beside Hex, and Copy takes all of it on one line, such as an image to paste into JSON. It works for replies up to 10 MB. Before, you had to save the reply and use another tool.
