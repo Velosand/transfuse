@@ -19,7 +19,11 @@ long long transfuse_keys_inflate(const unsigned char *from, size_t n, unsigned c
 #include <stdlib.h>
 #include <string.h>
 #include <windows.h>
+#include <ole2.h>
+#include <shellapi.h>
 #pragma comment(lib, "advapi32")
+#pragma comment(lib, "ole32")
+#pragma comment(lib, "shell32")
 
 // The part of the screen without the taskbar. The window opens on the screen of the window in front.
 static bool room_at(HWND w, RECT *room) {
@@ -111,6 +115,109 @@ int transfuse_window_path(unsigned char *out, size_t n) {
     static wchar_t path[4096];
     DWORD length = GetModuleFileNameW(NULL, path, 4096);
     return length && length < 4096 ? WideCharToMultiByte(CP_UTF8, 0, path, (int)length, (char *)out, (int)n, NULL, NULL) : 0;
+}
+
+static HWND drop_hwnd;
+static bool win_dragging;
+static char win_dropped[4096];
+static int win_dropped_len;
+
+static bool importable_ext(const wchar_t *path) {
+    const wchar_t *dot = wcsrchr(path, L'.');
+    if (!dot) return false;
+    return !_wcsicmp(dot, L".json") || !_wcsicmp(dot, L".yaml") || !_wcsicmp(dot, L".yml") || !_wcsicmp(dot, L".zip");
+}
+
+static bool pick_drop_file(IDataObject *data, char *out, int out_n, int *out_len) {
+    FORMATETC fmt = { CF_HDROP, NULL, DVASPECT_CONTENT, -1, TYMED_HGLOBAL };
+    STGMEDIUM med = { 0 };
+    if (!data || FAILED(data->lpVtbl->GetData(data, &fmt, &med))) return false;
+    HDROP hdrop = (HDROP)med.hGlobal;
+    UINT count = DragQueryFileW(hdrop, 0xFFFFFFFF, NULL, 0);
+    bool found = false;
+    static wchar_t wide[4096];
+    for (UINT i = 0; i < count; i++) {
+        UINT len = DragQueryFileW(hdrop, i, wide, 4096);
+        if (!len || len >= 4096) continue;
+        DWORD attrs = GetFileAttributesW(wide);
+        if (attrs == INVALID_FILE_ATTRIBUTES || (attrs & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        if (!importable_ext(wide)) continue;
+        if (out && out_len) {
+            int n = WideCharToMultiByte(CP_UTF8, 0, wide, (int)len, out, out_n, NULL, NULL);
+            if (n > 0) { *out_len = n; found = true; break; }
+        } else {
+            found = true;
+            break;
+        }
+    }
+    ReleaseStgMedium(&med);
+    return found;
+}
+
+static HRESULT STDMETHODCALLTYPE drop_qi(IDropTarget *self, REFIID riid, void **out) {
+    if (IsEqualIID(riid, &IID_IUnknown) || IsEqualIID(riid, &IID_IDropTarget)) { *out = self; return S_OK; }
+    *out = NULL;
+    return E_NOINTERFACE;
+}
+static ULONG STDMETHODCALLTYPE drop_ref(IDropTarget *self) { return 1; }
+static HRESULT STDMETHODCALLTYPE drop_enter(IDropTarget *self, IDataObject *data, DWORD keys, POINTL pt, DWORD *effect) {
+    bool ok = pick_drop_file(data, NULL, 0, NULL);
+    if (win_dragging != ok) {
+        win_dragging = ok;
+        if (drop_hwnd) PostMessageW(drop_hwnd, WM_NULL, 0, 0);
+    }
+    *effect = ok ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE drop_over(IDropTarget *self, DWORD keys, POINTL pt, DWORD *effect) {
+    *effect = win_dragging ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE drop_leave(IDropTarget *self) {
+    if (win_dragging) {
+        win_dragging = false;
+        if (drop_hwnd) PostMessageW(drop_hwnd, WM_NULL, 0, 0);
+    }
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE drop_drop(IDropTarget *self, IDataObject *data, DWORD keys, POINTL pt, DWORD *effect) {
+    win_dragging = false;
+    int len = 0;
+    bool ok = pick_drop_file(data, win_dropped, (int)sizeof win_dropped, &len);
+    if (ok) win_dropped_len = len;
+    *effect = ok ? DROPEFFECT_COPY : DROPEFFECT_NONE;
+    if (drop_hwnd) {
+        if (ok) SetForegroundWindow(drop_hwnd);
+        PostMessageW(drop_hwnd, WM_NULL, 0, 0);
+    }
+    return S_OK;
+}
+
+static IDropTargetVtbl drop_vtbl = { drop_qi, drop_ref, drop_ref, drop_enter, drop_over, drop_leave, drop_drop };
+static IDropTarget drop_target = { &drop_vtbl };
+
+static void enable_drop_win(void) {
+    if (drop_hwnd) return;
+    HWND w = NULL;
+    EnumThreadWindows(GetCurrentThreadId(), own_window, (LPARAM)&w);
+    if (!w) return;
+    OleInitialize(NULL);
+    if (SUCCEEDED(RegisterDragDrop(w, &drop_target))) drop_hwnd = w;
+}
+
+bool transfuse_window_dragging(void) {
+    enable_drop_win();
+    return win_dragging;
+}
+
+int transfuse_window_dropped(unsigned char *out, size_t n) {
+    enable_drop_win();
+    if (!win_dropped_len) return 0;
+    int len = win_dropped_len;
+    win_dropped_len = 0;
+    if ((size_t)len > n) return 0;
+    memcpy(out, win_dropped, (size_t)len);
+    return len;
 }
 
 #include <wincrypt.h>
@@ -279,4 +386,6 @@ int transfuse_window_path(unsigned char *out, size_t n) {
 int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }
 // See Picker.ask_theme in src/pick.blood.
 bool transfuse_window_light(void) { return false; }
+bool transfuse_window_dragging(void) { return false; }
+int transfuse_window_dropped(unsigned char *out, size_t n) { return 0; }
 #endif

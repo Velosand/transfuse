@@ -29,6 +29,10 @@ extern service MacWindow {
     fn pick(kind: i32, title: [u8], name: [u8]) -> bool = "transfuse_window_pick"
     /// The length of the path that was picked there, 0 for none, or -1 while the dialog is open.
     fn picked(mut out: [u8]) -> i32 = "transfuse_window_picked"
+    /// Whether an importable file is currently being dragged over the window.
+    fn dragging() -> bool = "transfuse_window_dragging"
+    /// The length of the path of a file dropped on the window, or 0 if there is none.
+    fn dropped(mut out: [u8]) -> i32 = "transfuse_window_dropped"
     /// Lets `transfuse run` write to the terminal it was started in.
     fn console() = "transfuse_window_console"
     /// The app's own file, on Windows. See `Pipe.open`.

@@ -223,9 +223,27 @@ fn draw(s: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         window(s, mut v)
         if s.settings { settings(s, mut v) } else if s.sharing is .Some(x) { sharing(s, x, mut v) } else if s.about is .Some(x) { about(s, x, mut v) }
+        if s.dragging { side_drop(s, mut v) }
     }
     if !s.settings && s.sharing is .None && s.about is .None { deed_keys(s, mut v) }
     menu_keys(s, mut v)
+}
+
+/// Visual drop target shown over the left sidebar while dragging an importable file.
+priv fn side_drop(s: App, mut v: ui.View<Msg>) {
+    let p = s.paint()
+    let side_w = s.layout.side_in(v.vp().w)
+    let wrap = v.style(ui.Style { bg: .Some(ui.Color.from_rgb(p.panel, 0.92)), pad: ui.Insets { left: 10.0, top: SIDE_TOP, right: 10.0, bottom: 10.0 } })
+    let zone = v.style(ui.Style { bg: .Some(rgb(p.marked)), border: .Some(rgb(p.button)), border_w: 2.0, radius: 8.0, pad: ui.Insets.xy(12.0, 12.0) })
+    v.row("drop_overlay", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        v.decorative()
+        v.col("drop_wrap", ui.Box { w: .Fixed(side_w - 1.0), h: .Fill, style: wrap }) { mut v =>
+            v.col("drop_zone", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Center, style: zone }) { mut v =>
+                v.text("drop_title", "Drop to import", v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(14.0, ui.FACE_SEMIBOLD) }))
+                v.text("drop_hint", "Postman, Bruno, OpenAPI or .zip", v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(11.5, ui.FACE_REGULAR) }))
+            }
+        }
+    }
 }
 
 /// The keys that move through an open menu.
