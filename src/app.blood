@@ -2718,22 +2718,26 @@ priv fn home_folder() -> str needs { std.sys.Env } {
 /// The path in the Mac's dialog can be this long.
 priv const PATH_MAX: u64 = 4096
 
-/// Imports a file that was dropped on the window, clearing any open overlay first.
+/// Imports a file that was dropped on the window, clearing any open overlay first. Not while a file dialog is open.
 pub fn App.dropped_file(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
     s.dragging = false
+    if s.picking { return }
     s.settings = false
-    s.sharing = .None
     s.about = .None
     s.menu = .None
+    // What the pop-up offers stays if nothing can be imported.
+    if !s.leave() { return }
+    s.sharing = .None
     s.import_file(path)
 }
 
 /// Imports a file that was dropped on the window. Says whether there is something new to show.
-fn drop_import(mut s: App) -> bool needs { transfuse.Keys, std.sys.Fs, MacWindow } {
+fn drop_import(mut s: App, busy: bool) -> bool needs { transfuse.Keys, std.sys.Fs, MacWindow } {
     let room: Vec<u8> = []
     for _ in 0..PATH_MAX { room.push(0) }
     let n = MacWindow.dropped(mut room)
-    if n <= 0 { return false }
+    // It is read even when a dialog is open, so that it isn't imported later.
+    if n <= 0 || busy { return false }
     s.dropped_file(std.text.from_utf8_lossy(room.view_of()[0..n.to_u64()]))
     true
 }
@@ -3287,9 +3291,11 @@ pub fn main() -> u8 {
             if !info.focused { away = true } else if away { away = false; s.look_again(); r.invalidate(ui.app.MAIN) }
             if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
-            let dragging = MacWindow.dragging()
+            // A file dialog has its own say about what comes next. Only Windows and Linux use `picker`.
+            let busy = s.picking || picker is .Some(_)
+            let dragging = MacWindow.dragging() && !busy
             if dragging != s.dragging { s.dragging = dragging; r.invalidate(ui.app.MAIN) }
-            if drop_import(mut s) { r.invalidate(ui.app.MAIN) }
+            if drop_import(mut s, busy) { r.invalidate(ui.app.MAIN) }
             if perform(mut s, mut acts) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
             if converse(mut s, mut socket) { r.invalidate(ui.app.MAIN) }

@@ -148,15 +148,15 @@ static BOOL drag_perform(id self, SEL _cmd, id<NSDraggingInfo> info) {
 static void enable_drop(void) {
     if (drag_ready) return;
     NSWindow *w = window();
-    NSView *view = w.contentView;
-    if (!view) return;
-    Class cls = view.class;
-    class_replaceMethod(cls, @selector(draggingEntered:), (IMP)drag_enter, "Q@:@");
-    class_replaceMethod(cls, @selector(draggingUpdated:), (IMP)drag_enter, "Q@:@");
-    class_replaceMethod(cls, @selector(draggingExited:), (IMP)drag_exit, "v@:@");
-    class_replaceMethod(cls, @selector(draggingEnded:), (IMP)drag_exit, "v@:@");
-    class_replaceMethod(cls, @selector(performDragOperation:), (IMP)drag_perform, "B@:@");
-    [view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    // The window passes a drag on to its delegate, which is Blood's own class. The views are left as they are.
+    Class cls = [w.delegate class];
+    if (!cls) return;
+    class_addMethod(cls, @selector(draggingEntered:), (IMP)drag_enter, "Q@:@");
+    class_addMethod(cls, @selector(draggingUpdated:), (IMP)drag_enter, "Q@:@");
+    class_addMethod(cls, @selector(draggingExited:), (IMP)drag_exit, "v@:@");
+    class_addMethod(cls, @selector(draggingEnded:), (IMP)drag_exit, "v@:@");
+    class_addMethod(cls, @selector(performDragOperation:), (IMP)drag_perform, "B@:@");
+    [w registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
     drag_ready = true;
 }
 
