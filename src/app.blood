@@ -246,6 +246,8 @@ pub enum Msg {
     SaveReply
     PinReply
     Compare(Which)
+    ChangeJump(bool)
+    ChangeContext
     ClearPin
     Look(transfuse.Look)
     /// Opens the search in a text, with what is selected. Then what is typed there, the next hit or the one before, and the end of it.
@@ -404,6 +406,7 @@ pub struct App {
     /// The replies of the requests that were open before, the newest last. They are only kept in memory.
     shelf: Vec<Shelved> = []
     pin: Option<Pin> = .None
+    changes: ChangeList = ChangeList {}
     viewing: Which = .Reply
     diff: transfuse.Code = transfuse.Code { editable: false }
     pinned: transfuse.Code = transfuse.Code { editable: false }
@@ -1233,7 +1236,7 @@ priv fn App.shelve(mut s: App) {
 
 fn App.trim_shelf(mut s: App) {
     // Count the two extra texts and leave room for the short raw excerpts.
-    let size: u64 = if s.pin is .Some(pin) { pin.body.len() + s.pinned.text.len() + s.diff.text.len() + 512 } else { 0 }
+    let size: u64 = if s.pin is .Some(pin) { pin.body.len() + s.pinned.text.len() + s.diff.text.len() + s.changes.full.len() + s.changes.starts.len() * 8 + 512 } else { 0 }
     for x in s.shelf { size += x.size() }
     while size > SHELF_MAX { size -= s.shelf[0].size(); let _ = try s.shelf.remove(0) }
 }
@@ -1855,6 +1858,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             }
             if which is .Reply || which is .Pinned || (which is .Diff && !s.diff.text.is_empty()) { s.viewing = which }
         }
+        .ChangeJump(back) => s.jump_change(back)
+        .ChangeContext => s.change_context()
         .ClearPin => s.clear_pin()
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {

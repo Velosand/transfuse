@@ -1,0 +1,79 @@
+namespace transfuse.app
+
+/// A change is one uninterrupted group of red or green lines.
+struct ChangeList {
+    starts: Vec<u64> = []
+    at: Option<u64> = .None
+    full: str = ""
+}
+
+fn changes_in(c: transfuse.Code) -> ChangeList {
+    let list = ChangeList {}
+    let inside = false
+    for start in c.starts {
+        if start >= c.text.len() { break }
+        let mark = c.text.byte(start)
+        let changed = mark == 43 || mark == 45
+        if changed && !inside { list.starts.push(start) }
+        inside = changed
+    }
+    list
+}
+
+fn App.select_change(mut s: App, i: u64) {
+    if i >= s.changes.starts.len() { return }
+    let at = s.changes.starts[i]
+    s.changes.at = .Some(i)
+    s.diff.anchor = at
+    s.diff.caret = at + 1
+    s.diff.jumped = true
+}
+
+fn App.jump_change(mut s: App, back: bool) {
+    let n = s.changes.starts.len()
+    if n == 0 { return }
+    let i = if s.changes.at is .Some(k) { if back { (k + n - 1) % n } else { (k + 1) % n } }
+        else if back { n - 1 } else { 0 }
+    s.select_change(i)
+}
+
+fn App.change_context(mut s: App) {
+    if s.changes.starts.is_empty() { return }
+    let at = s.changes.at
+    if s.changes.full.is_empty() {
+        let lines: Vec<str> = []
+        let gap = false
+        for line in s.diff.text.lines() {
+            if line.starts_with("+") || line.starts_with("-") {
+                if gap && !lines.is_empty() { lines.push("  …") }
+                gap = false
+                lines.push(line.clone())
+            } else { gap = true }
+        }
+        let full = std.mem.replace(mut s.diff.text, "")
+        s.diff = transfuse.Code.of(std.text.join(lines, "\n"), "json-diff", false)
+        s.changes = changes_in(s.diff)
+        s.changes.full = move full
+    } else {
+        s.diff = transfuse.Code.of(s.changes.full, "json-diff", false)
+        s.changes = changes_in(s.diff)
+    }
+    if at is .Some(i) { s.select_change(i) }
+    s.trim_shelf()
+}
+
+test "diff jumps wrap by change group, keeping the position without context" {
+    let s = App {}
+    let text = "  {\n-   old\n+   new\n    same\n+   another\n  }"
+    s.diff = transfuse.Code.of(text, "json-diff", false)
+    s.changes = changes_in(s.diff)
+    assert s.changes.starts.len() == 2
+    s.jump_change(true)
+    assert s.changes.at == .Some(1) && s.diff.anchor == text.find("+   another")?
+    s.change_context()
+    assert !s.diff.text.contains("same") && s.diff.anchor == s.diff.text.find("+   another")?
+    s.jump_change(false)
+    assert s.changes.at == .Some(0)
+    s.change_context()
+    assert s.diff.text == text && s.diff.anchor == text.find("-   old")?
+}

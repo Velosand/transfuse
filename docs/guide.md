@@ -354,6 +354,8 @@ Click **Pin reply** under the reply to an HTTP request. Change a parameter if yo
 
 For two JSON objects or lists up to 64 KB, **Diff** shows the changes right in the reply. A red line with a minus comes from the pinned reply. A green line with a plus comes from the latest one. A changed value has both lines. The app matches fields by name and list items by position. The order of fields and spaces between them don't count. Writing a number differently does.
 
+Use Previous and Next in Diff to jump between groups of changed lines. Changes only hides unchanged lines and Show all brings them back. Copy takes the view on show.
+
 Click **Pinned** or **Latest** to read either body on its own. Find and Copy work on the view you're reading. Latest keeps your choice of format and Filter. With a filter, the latest reply stays on show until you choose Diff or Pinned, which show unfiltered values.
 
 For other replies, including broken JSON and documents too large or deep to lay out together, the app compares the first 64 KB as they came. If only that part matches, it says so. The pin keeps at most those 64 KB.
