@@ -346,6 +346,14 @@ priv fn swap_address(url: str, mut t: Tuck) -> str {
     let start = url.find("://") ?? 0
     if start > 0 { start += 3 }
     let frag = url.find_from("#", start) ?? url.len()
+    // A `#` in a password belongs to the password, also if it should have been escaped.
+    let head = url[start..frag].clone()
+    if head.contains(":") && !head.contains("/") && !head.contains("?") {
+        let end = std.num.min(url.find_from("/", frag) ?? url.len(), url.find_from("?", frag) ?? url.len())
+        let next = frag
+        while (try url.find_from("@", next)) is .Ok(i) && i < end { next = i + 1 }
+        if next > frag { frag = url.find_from("#", next) ?? url.len() }
+    }
     let query = url.find_from("?", start) ?? frag
     if query > frag { query = frag }
     let path = url.find_from("/", start) ?? query
