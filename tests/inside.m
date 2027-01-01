@@ -1,6 +1,7 @@
 // Clicks and types inside the app, for tests/use-mac.sh. The app stays in the background.
-// $STEPS is a file with a step on each line: click X Y | double X Y | drag X Y X2 | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE | frame FILE | system light or dark
+// $STEPS is a file with a step on each line: click X Y | double X Y | drag X Y X2 | type TEXT | key CODE CHARACTER [cmd] | wait SECONDS | mark FILE | frame FILE | system light or dark | over FILE | drop
 #import <Cocoa/Cocoa.h>
+#import <objc/runtime.h>
 
 static void on(void (^b)(void)) { dispatch_sync(dispatch_get_main_queue(), b); }
 static NSWindow *window(void) {
@@ -43,6 +44,24 @@ static void drag(double x, double y, double x2) {
         usleep(60000);
     }
 }
+// A file that is dragged over the window. The system gives the window one of these too.
+@interface Dragged : NSObject
+@property NSPasteboard *draggingPasteboard;
+@end
+@implementation Dragged
+@end
+static Dragged *dragged;
+static void over(NSString *file) {
+    on(^{
+        // Dropping brings the app to the front, which would be in the way here.
+        method_setImplementation(class_getInstanceMethod(NSApplication.class, @selector(activate)), imp_implementationWithBlock(^(id app) {}));
+        dragged = [Dragged new];
+        dragged.draggingPasteboard = [NSPasteboard pasteboardWithUniqueName];
+        [dragged.draggingPasteboard writeObjects:@[[NSURL fileURLWithPath:file]]];
+        [(id)window() draggingEntered:(id)dragged];
+    });
+}
+static void drop(void) { on(^{ [(id)window() performDragOperation:(id)dragged]; }); }
 static void run(void) {
     __block bool open = false;
     while (!open) { usleep(100000); on(^{ open = window() != nil; }); }
@@ -57,6 +76,8 @@ static void run(void) {
         else if ([p[0] isEqual:@"system"]) { on(^{ NSApp.appearance = [NSAppearance appearanceNamed:[p[1] isEqual:@"light"] ? NSAppearanceNameAqua : NSAppearanceNameDarkAqua]; }); usleep(300000); }
         // The size of the window.
         else if ([p[0] isEqual:@"frame"]) on(^{ [NSStringFromSize(window().frame.size) writeToFile:p[1] atomically:YES encoding:NSUTF8StringEncoding error:nil]; });
+        else if ([p[0] isEqual:@"over"]) over([line substringFromIndex:5]);
+        else if ([p[0] isEqual:@"drop"]) drop();
         else if ([p[0] isEqual:@"wait"]) usleep(p[1].doubleValue * 1e6);
         else if ([p[0] isEqual:@"key"]) { key(p[1].intValue, [p[2] isEqual:@"return"] ? @"\r" : p[2], p.count > 3 ? NSEventModifierFlagCommand : 0); usleep(150000); }
         else if ([p[0] isEqual:@"type"]) for (NSUInteger i = 5; i < line.length; i++) key(0, [line substringWithRange:NSMakeRange(i, 1)], 0);

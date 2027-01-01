@@ -53,3 +53,10 @@ test "a copied command gives the same request back" {
     let r = Request { method: "PUT", url: "a.test", headers: "Content-Type: multipart/form-data", parts: [Row { name: "a", value: "@b" }, Row { name: "f", value: "/a \"b", file: true }] }
     assert r.to_curl() == "curl -X PUT 'https://a.test' \\\n  --form-string 'a=@b' \\\n  -F 'f=@\"/a \\\"b\"'"
 }
+
+test "long options with = keep their names and values" {
+    let .Some((r, _)) = from_curl("curl --request=DELETE --url=https://api.test/x?a=1 --header=\"X-Tok: k=v\" --data-raw=\"p=q\"") else { assert false; return }
+    assert r.method == "DELETE" && r.url == "https://api.test/x?a=1" && r.headers.contains("X-Tok: k=v") && r.body == "p=q"
+    let .Some((s, notes)) = from_curl("curl --url=https://api.test --data-binary=@/etc/passwd --oauth2-bearer=tok1") else { assert false; return }
+    assert s.body == "< " && notes.len() == 1 && s.headers.contains("Authorization: Bearer tok1")
+}

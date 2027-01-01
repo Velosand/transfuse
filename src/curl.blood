@@ -182,7 +182,16 @@ pub fn from_curl(text: str) -> Option<(Request, Vec<str>)> {
         else if w.starts_with("--") {
             let name = w[2..w.len()].clone()
             let value: Option<str> = .None
-            if takes_value(name) { value = if i < words.len() { .Some(words[i].clone()) } else { .Some("") }; i += 1 }
+            if (try name.find("=")) is .Ok(eq) {
+                let left = name[0..eq].clone()
+                if takes_value(left) {
+                    value = .Some(name[eq + 1..name.len()].clone())
+                    name = left
+                }
+            } else if takes_value(name) {
+                value = if i < words.len() { .Some(words[i].clone()) } else { .Some("") }
+                i += 1
+            }
             names.push((name, value))
         } else {
             // `-sXPOST` is `-s -X POST`.

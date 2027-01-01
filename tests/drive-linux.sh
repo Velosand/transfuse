@@ -246,6 +246,19 @@ wait_for closed || fail 'closing after resizing'
 open_again
 echo "Window: $first, then $sized, and opened again $(size). Kept: $(cat "$HOME/team é/.layout")"
 [ "$first" != "$sized" ] && [ "$sized" = "$(size)" ] || fail 'remembering the size of the window'
+
+# A file that is dragged from another window.
+printf '%s' '{"info": {"name": "Dropped"}, "item": [{"name": "Users", "request": "http://a.test/users"}]}' > "$HOME/my é file.json"
+python3 "$here/drag-file.py" "$HOME/my é file.json" & files=$!
+wait_for xdotool search --onlyvisible --name '^Files to drag$' || fail 'opening the window with files'
+from=$(xdotool search --onlyvisible --name '^Files to drag$' | head -1)
+xdotool windowmove "$from" 1060 620; xdotool windowactivate --sync "$from"; sleep .3
+xdotool mousemove --window "$from" 60 60 mousedown 1; sleep .2
+for x in 70 80 90 100; do xdotool mousemove --window "$from" $x 60; sleep .05; done
+for x in 600 500 400; do xdotool mousemove --window "$win" $x 300; sleep .1; done
+sleep .4; shot over; xdotool mouseup 1
+wait_for test -f "$HOME/team é/Dropped/Users.http" || fail 'importing a file that was dropped on the window'
+sleep .4; shot dropped; kill $files
 xdotool windowactivate --sync "$win"; xdotool key --clearmodifiers alt+F4
 wait_for closed || fail 'closing the last time'
 echo "RESULT everything worked"

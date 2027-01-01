@@ -301,6 +301,29 @@ OpenAgain
 $again = [Win]::Size($p.MainWindowHandle)
 Write-Host "Window: $first, then $sized, and opened again $again. Kept: $(Get-Content "$desk\.layout")"
 if ($first -eq $sized -or $sized -ne $again) { Fail 'remembering the size of the window' }
+
+# A file that is dragged from another window.
+$file = "$HOME\my $([char]233) file.json"
+Set-Content $file '{"info": {"name": "Dropped"}, "item": [{"name": "Users", "request": "http://a.test/users"}]}'
+$env:DRAG_FILE = $file
+$files = Start-Process powershell -PassThru -NoNewWindow -ArgumentList '-NoProfile', '-STA', '-File', "$PSScriptRoot\drag-file.ps1"
+if (!(WaitFor { $files.Refresh(); $files.MainWindowTitle -eq 'Files to drag' })) { Fail 'opening the window with files' }
+Start-Sleep 1
+function Mouse($window, $x, $y, $what) {
+    $at = New-Object Win+P; $at.X = $x; $at.Y = $y
+    [void][Win]::ClientToScreen($window, [ref]$at)
+    [void][Win]::SetCursorPos($at.X, $at.Y); Start-Sleep -Milliseconds 100
+    # The system only notices a real movement of the mouse.
+    [Win]::mouse_event(1, 1, 1, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 50
+    if ($what) { [Win]::mouse_event($what, 0, 0, 0, [UIntPtr]::Zero); Start-Sleep -Milliseconds 200 }
+}
+$from = $files.MainWindowHandle; $to = $p.MainWindowHandle
+[void][Win]::MoveWindow($from, 700, 420, 220, 160, $true); [void][Win]::SetForegroundWindow($from); Start-Sleep -Milliseconds 300
+Mouse $from 60 60 2; Mouse $from 75 60; Mouse $from 90 60; Mouse $to 500 300; Mouse $to 400 300
+Start-Sleep -Milliseconds 400; Shot over
+Mouse $to 390 300 4
+if (!(WaitFor { Test-Path "$desk\Dropped\Users.http" })) { Fail 'importing a file that was dropped on the window' }
+Start-Sleep -Milliseconds 400; Shot dropped; Stop-Process $files; Front
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing the last time' }
 
