@@ -1010,7 +1010,7 @@ For an app as small as the released one, run [tools/toolchain.sh](../tools/toolc
 On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text), and [tools/patch-text.py](../tools/patch-text.py) puts them in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
 
 ```sh
-tools/bundle.sh   # makes build/Transfuse.app
+tools/bundle.sh   # makes build/Transfuse.app. "tools/bundle.sh intel" makes build/intel/Transfuse.app
 blood test
 ```
 
@@ -1041,7 +1041,7 @@ To build for Windows and Linux, run the Platforms workflow on GitHub and downloa
 1. Change the version in `package.blood`, `src/mcp.blood`, `src/net.blood`, `src/update.blood` and `tools/bundle.sh`. In `src/update_tests.blood`, use the version after it.
 2. In `CHANGELOG.md`, start each new entry with the version, such as `**0.24.0:**`.
 3. Push this to `main`. Then push the tag: `git tag v0.24.0 && git push origin v0.24.0`.
-4. Wait for the [Release workflow](../.github/workflows/release.yml). It stops if a version is wrong, or if a test fails on Linux, Windows or Apple silicon. It also signs the Mac app, has Apple check it, and tests the signed app. Look at the pictures it keeps.
+4. Wait for the [Release workflow](../.github/workflows/release.yml). It stops if a version is wrong, or if a test fails on Linux, Windows or a Mac. It also signs both Mac apps, has Apple check them, and tests the signed apps. Look at the pictures it keeps.
 5. Open the draft on the Releases page, edit its text, and publish it.
 
 Nobody sees the release before step 5. If a job fails by chance, choose Re-run failed jobs. To try the workflow without a draft, run it by hand on GitHub, from `main`. The certificate for signing ends on 31 January 2028, so make a new one before that. The text about the downloads is in [tools/release.md](../tools/release.md).
