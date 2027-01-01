@@ -844,19 +844,19 @@ It is kept in the file `.sign-in` in that folder, as plain text. Don't share tha
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.34.0 and the memory is from 0.1.0, from 29 December 2026 to 1 January 2027.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes and the Mac's memory are from Transfuse 0.34.0, and the memory on Windows and Linux is from 0.1.0, from 29 December 2026 to 1 January 2027.
 
 | | Transfuse | Postman |
 |---|---|---|
 | **Mac**, installed | 2.37 MB | 502 MB |
-| **Mac**, memory when idle | 59 MB | about 400 MB |
+| **Mac**, memory when idle | about 60 MB | about 400 MB |
 | **Windows**, installed | 4.0 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
 | **Linux**, installed | 6.5 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
-- Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
+- Most of Transfuse's memory is the window's own pixels, so a larger window uses more. On a Mac with a Retina screen, it used 61 MB in the default window of 1180 × 740 and 73 MB in one that fills a 14-inch laptop's screen. While sending requests with long replies, the default window went up to 78 MB. A full-screen window on a larger screen can use more than 100 MB.
 - The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
 - The app for Intel Macs is 3.03 MB.
 - The program that runs scripts is 0.07 MB of it on a Mac, 0.8 MB on Windows and 0.7 MB on Linux. It only starts when a request has a script.

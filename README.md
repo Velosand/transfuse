@@ -18,17 +18,17 @@ A 2.37 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 | | **Transfuse** | Postman | Bruno | Yaak |
 |---|:---:|:---:|:---:|:---:|
 | App size | **2.37 MB** | 502 MB | 566 MB | 207 MB |
-| Memory when idle | **59 MB** | about 400 MB | about 450 MB | about 250 MB |
+| Memory when idle | **about 60 MB** | about 400 MB | about 450 MB | about 250 MB |
 | Price | **Free forever** | Free for one person | Free, paid plans | Paid at work |
 | Open source | ✅ | ❌ | ✅ | ✅ |
 | Save collections without an account | ✅ | ❌ | ✅ | ✅ |
 | gRPC, GraphQL, WebSocket | ✅ | ✅ | ✅ | ✅ |
 | Checks on replies | ✅ | ✅ | ✅ | ❌ |
-| Mock servers | ✅ | ✅ | Beta | ❌ |
+| Mock servers | ✅ | ✅ | ✅ | ❌ |
 | Runs from CSV or JSON | ✅ | ✅ | Paid | ❌ |
 | Scripts | ✅ | ✅ | ✅ | ❌ |
 
-Sizes and memory are from a Mac. See [the full table](https://transfuseapp.com/compare/#feature-by-feature), [how we measured](https://transfuseapp.com/compare/#sizes) and [the numbers for Windows and Linux](docs/guide.md#size-and-memory).
+Sizes and memory are from a Mac. Memory is with each app on its first screen, and a larger Transfuse window uses more. See [the full table](https://transfuseapp.com/compare/#feature-by-feature), [how we measured](https://transfuseapp.com/compare/#sizes) and [the numbers for Windows and Linux](docs/guide.md#size-and-memory).
 
 ## Download
 
