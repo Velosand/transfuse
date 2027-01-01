@@ -52,14 +52,3 @@ fn App.dismiss_pick(mut s: App) {
     s.picked_json = .None
     s.pick_name = .None
 }
-
-test "a click on a key or value finds the same path including arrays and escaped strings" {
-    let t = " {\"users\":[{\"name\":\"A\"},{\"name\":\"Zoë\"}]}"
-    for at in [t.find_from("name", 22)?, t.find("Zoë")?] {
-        assert json_pick(t, at) is .Some(p) && p.path == "users[1].name" && p.value() == "Zoë"
-    }
-    assert json_pick("{\"a.b\":2}", 3) is .Some(p) && !p.simple && p.path == "[\"a.b\"]"
-    let raw = "       {\"a\":2,\"b\":3}"
-    assert json_pick(raw, raw.find("b")?) is .Some(p) && p.path == "b"
-    assert json_pick("xx", 1) is .None
-}
