@@ -970,10 +970,22 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 
 Once a day, the app asks `transfuseapp.com` if there is a new version. If there is, a button at the bottom of the list says so. Nothing is installed by itself.
 
-- **Windows, with the installer (`-setup.exe`):** click Update to 0.24.0, or whichever version is new. The app gets the installer from GitHub, compares its SHA-256 with the one GitHub lists, and closes. The installer replaces the app in the same folder and opens it again. If that doesn't work, the button opens the download page instead.
-- **Windows, with the `.zip` or the `.msi`, and Mac and Linux:** the button opens the download page.
-- **From the `.zip` to the installer:** choose the folder of the old app while installing. Otherwise the old one stays where it was, beside the new one.
-- Your requests stay in every case.
+What the button does depends on how you installed the app:
+
+- **Mac, Windows with the installer (`-setup.exe`), and the Linux AppImage:** it says Update to, and the version. Click it. The app gets the new version from GitHub, closes, and opens again as the new version in the same place.
+- **Linux, with the `.deb` or the `.rpm`:** it copies a command. Paste it in a terminal. It asks for your password, because the app is installed for everyone on the computer.
+- **Windows with the `.zip` or the `.msi`, and Linux with the `.tar.gz`:** it opens the download page. To change from the `.zip` to the installer, choose the folder of the old app while installing. Otherwise you have two apps.
+- **A Mac app that you opened from the disk image:** it opens the download page. Drag Transfuse to Applications, and open it from there.
+
+Your requests stay in every case, and what you are typing is kept, as when you close the app.
+
+Before the app installs anything, it checks that the new version comes from us:
+
+1. Each release has a list of its files, `transfuse-update.txt`, with a signature. The app has the public key for it, and ignores a list that someone changed or that is about another version.
+2. The SHA-256 of the downloaded file has to be the one in the list.
+3. On a Mac, the new app also has to be signed with our Apple certificate.
+
+If anything is wrong, or there is no network, the old app stays as it is. The button then opens the download page.
 
 About the check:
 
@@ -984,11 +996,11 @@ About the check:
 - **Checking yourself:** open Settings and click Check now. This works with the daily check off too. It only asks for the newest version, says nothing about your app, and isn't counted.
 - **AI tools:** the MCP server never checks.
 
-The code of both sides is in [src/update.blood](../src/update.blood) and [updates/worker.js](../updates/worker.js).
+The code of both sides is in [src/update.blood](../src/update.blood) and [updates/worker.js](../updates/worker.js). What installs a new version is in [src/install.blood](../src/install.blood).
 
 ## Good to know
 
-- **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, and for a daily [update check](#updates) that you can turn off. The daily check reports how many requests were sent, and nothing about them. You can turn off that report by itself.
+- **No tracking.** The app goes online only for requests that you or your AI tools send, for the sign-ins you set up, for a daily [update check](#updates) that you can turn off, and for a new version when you click Update. The daily check reports how many requests were sent, and nothing about them. You can turn off that report by itself.
 - Files in `~/Transfuse` are plain text. A token in a header or an environment is stored as you typed it, and so are the [private values](#passwords-and-tokens-in-an-import) of an import, [cookies](#cookies), the password of a [proxy](#proxy) and the passphrase of a [client certificate](#client-certificates).
 - An address without `http://` or `https://` uses `https`, or `http` for this Mac.
 - A body without a `Content-Type` header is sent as JSON if it starts with `{` or `[`, and as plain text otherwise.

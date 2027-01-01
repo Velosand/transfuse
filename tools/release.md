@@ -9,4 +9,4 @@ Which file to download:
 - **Fedora (beta):** `transfuse-linux-x86_64.rpm`, x64. Run `sudo dnf install ./transfuse-linux-x86_64.rpm`.
 - **Other Linux (beta):** `transfuse-linux-x86_64.AppImage` or `transfuse-linux-x86_64.tar.gz`, x64, with glibc 2.38 or newer. Needs curl, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need zenity, and WebSockets and gRPC need openssl and bash.
 
-To update, replace the old app, or run the new installer. Your saved requests stay. Windows, Linux and Intel Macs have only been tested on GitHub's machines. Free and open source under the MIT License.
+To update, click Update at the bottom of the list in the app. If that button says Get, download the new version here, and replace the old app or run the new installer. Your saved requests stay. Windows, Linux and Intel Macs have only been tested on GitHub's machines. Free and open source under the MIT License.
