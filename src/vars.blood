@@ -97,45 +97,47 @@ pub struct Origin { name: str, source: str, value: str, others: str }
 pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> Vec<Origin> needs { std.sys.Fs } {
     let signed = signed_around(folder, name, r)
     let text = signed.url.clone()
+    let private_names: Vec<str> = []
     for line in signed.headers.lines() {
-        if !line.trim().starts_with("#") || check_on(line) is .Some(_) { text.push("\n$line") }
+        if line.trim().starts_with("#") && check_on(line) is .None { continue }
+        text.push("\n$line")
+        let colon = line.find(":") ?? 0
+        if colon > 0 && is_secret(line[0..colon]) {
+            for key in left_in(line) { private_names.push(key.clone()) }
+        }
     }
     text.push("\n${signed.body}")
     let names = left_in(text)
-    let vars = values_with(folder, name, env, more)
+    let files: Vec<(str, Vec<Pair>)> = []
+    for path in variable_files(name, env) { files.push((path.clone(), pairs_in(read_text(std.path.join(folder, path)) ?? ""))) }
+    let out: Vec<Origin> = []
     let start: u64 = 0
-    for _ in 0..5u64 {
+    // Follow the same five levels as fill_own, but never expand a hidden definition.
+    for depth in 0..6u64 {
         let end = names.len()
         for i in start..end {
-            if more.contains(names[i]) { continue }
-            if vars.lookup(names[i]) is .Some(t) {
-                for key in left_in(t) { if !names.contains(key) && names.len() < 256 { names.push(key.clone()) } }
+            let item = Origin { name: names[i].clone(), source: "", value: "", others: "" }
+            for (path, pairs) in files {
+                for pair in pairs {
+                    if pair.name != item.name || pair.value.is_empty() { continue }
+                    if item.source != path && !item.source.is_empty() { item.others = "${item.source}  ${item.others}" }
+                    item.source = path.clone()
+                    item.value = if private_names.contains(item.name) || is_private(path) || is_secret(item.name) || is_secret_pair(pair) { "••••" } else { pair.value.clone() }
+                }
             }
+            if more.contains(item.name) {
+                item.others = "${item.source}  ${item.others}"
+                item.source = "Reply or script"
+                item.value = "••••"
+            } else if item.source.is_empty() {
+                for made in MADE { if item.name == made { item.source = "Generated when sent" } }
+            } else if depth < 5 {
+                for key in left_in(item.value) { if !names.contains(key) && names.len() < 256 { names.push(key.clone()) } }
+            }
+            out.push(move item)
         }
         if names.len() == end { break }
         start = end
-    }
-    let out: Vec<Origin> = []
-    for key in names { out.push(Origin { name: key.clone(), source: "", value: "", others: "" }) }
-    for path in variable_files(name, env) {
-        let pairs = pairs_in(read_text(std.path.join(folder, path)) ?? "")
-        for item in mut out {
-            for pair in pairs {
-                if pair.name != item.name || pair.value.is_empty() { continue }
-                if item.source != path && !item.source.is_empty() { item.others = "${item.source}  ${item.others}" }
-                item.source = path.clone()
-                item.value = if is_private(path) || is_secret(item.name) || is_secret_pair(pair) { "••••" } else { pair.value.clone() }
-            }
-        }
-    }
-    for item in mut out {
-        if more.contains(item.name) {
-            item.others = "${item.source}  ${item.others}"
-            item.source = "Reply or script"
-            item.value = "••••"
-        } else if item.source.is_empty() {
-            for made in MADE { if item.name == made { item.source = "Generated when sent" } }
-        }
     }
     out
 }
