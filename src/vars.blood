@@ -68,19 +68,55 @@ priv fn pairs_text(pairs: Vec<Pair>) -> str {
     out
 }
 
-priv fn add_file(path: str, mut to: Map<str, str>) needs { std.sys.Fs } {
-    for one in [private_for(path), path.clone()] { for p in pairs_in(read_text(one) ?? "") { if !p.value.is_empty() { to.insert(p.name.clone(), p.value.clone()) } } }
-}
-
-/// The values for the request `name`. The closest one wins: folders inside a collection,
-/// then the environment, then the collection's folder, then the main folder.
-priv fn values_for(folder: str, name: str, env: str) -> Map<str, str> needs { std.sys.Fs } {
-    let out = Map.new<str, str>()
-    add_file(std.path.join(folder, "$SHARED.env"), mut out)
+/// Files in the order they override each other, from global to the closest folder.
+priv fn variable_files(name: str, env: str) -> Vec<str> {
+    let paths: Vec<str> = ["$SHARED.env"]
     let dirs = folders_of(name)
     for i in 0..std.num.max(dirs.len(), 1) {
-        if i < dirs.len() { add_file(std.path.join(folder, "${dirs[i]}/$SHARED.env"), mut out) }
-        if i == 0 && !env.is_empty() { add_file(std.path.join(folder, "$env.env"), mut out) }
+        if i < dirs.len() { paths.push("${dirs[i]}/$SHARED.env") }
+        if i == 0 && !env.is_empty() { paths.push("$env.env") }
+    }
+    let out: Vec<str> = []
+    for path in paths { out.push(private_for(path)); out.push(path.clone()) }
+    out
+}
+
+priv fn values_for(folder: str, name: str, env: str) -> Map<str, str> needs { std.sys.Fs } {
+    let out = Map.new<str, str>()
+    for path in variable_files(name, env) {
+        for p in pairs_in(read_text(std.path.join(folder, path)) ?? "") {
+            if !p.value.is_empty() { out.insert(p.name.clone(), p.value.clone()) }
+        }
+    }
+    out
+}
+
+pub struct Origin { name: str, source: str, value: str, others: str }
+
+/// Show the winning definition and what it overrides. Never show private or runtime values.
+pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> Vec<Origin> needs { std.sys.Fs } {
+    let names = left_in("${r.url}\n${r.headers}\n${r.body}")
+    let out: Vec<Origin> = []
+    for key in names { out.push(Origin { name: key.clone(), source: "", value: "", others: "" }) }
+    for path in variable_files(name, env) {
+        let pairs = pairs_in(read_text(std.path.join(folder, path)) ?? "")
+        for item in mut out {
+            for pair in pairs {
+                if pair.name != item.name || pair.value.is_empty() { continue }
+                if item.source != path && !item.source.is_empty() { item.others = "${item.source}  ${item.others}" }
+                item.source = path.clone()
+                item.value = if is_private(path) || is_secret(item.name) { "••••" } else { pair.value.clone() }
+            }
+        }
+    }
+    for item in mut out {
+        if more.contains(item.name) {
+            item.others = "${item.source}  ${item.others}"
+            item.source = "Reply or script"
+            item.value = "••••"
+        } else if item.source.is_empty() {
+            for made in MADE { if item.name == made { item.source = "Generated when sent" } }
+        }
     }
     out
 }

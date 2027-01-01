@@ -775,6 +775,8 @@ In a run of a folder, on the command line and from an AI tool, a stream that doe
 3. Use the value in an address, header or body as `{{host}}`.
 4. To switch, choose another environment from the same menu.
 
+In Variables, click Sources to see which definition wins for each name in the address, headers and body. Edit source opens the winning file. Private, secret and runtime values are masked. This snapshot describes the request before scripts run.
+
 When you type `{{`, the app lists the names that fit, with their values. Press Return or Tab to take one, or click it. The values of names such as `password` or `token` aren't shown.
 
 Values are filled in when you send. The saved request keeps `{{host}}`. If an address or a header uses a name without a value, the request isn't sent and the app says which name it is. A body is sent as it is, because brackets can be a part of it, and the app says so above the reply.

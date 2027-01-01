@@ -1,0 +1,17 @@
+namespace transfuse
+
+test "sources follow the same precedence as sending and hide private values" {
+    provide { std.sys.MemFs } {
+        replace_file("/box/variables.env", "host=global")?
+        replace_file("/box/Test.env", "host=test\ntoken=secret")?
+        replace_file("/box/S/N/variables.env", "host=local")?
+        replace_file(private_for("/box/Test.env"), "account=secret")?
+        let r = Request { url: "{{host}}/{{account}}/{{token}}/{{unknown}}" }
+        let more = Map.new<str, str>()
+        let items = origins("/box", "S/N/Get", "Test", more, r)
+        assert items[0].value == "local" && items[0].others.contains("Test.env") && items[0].others.contains("variables.env")
+        assert items[1].value == "••••" && items[2].value == "••••" && items[3].source.is_empty()
+        more.insert("host", "runtime")
+        assert origins("/box", "S/N/Get", "Test", more, r)[0].source == "Reply or script"
+    }
+}

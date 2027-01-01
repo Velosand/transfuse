@@ -99,6 +99,7 @@ pub enum Msg {
     Mark(u64)
     /// An option of the open menu.
     Choose(Pick, u64)
+    Sources
     EnvName(str)
     DeleteEnv
     /// A setting of the sign-in.
@@ -328,6 +329,7 @@ pub struct App {
     envs: Vec<str> = []
     env: str = ""
     /// The values that the Variables tab shows: their file, their text and the name of the environment.
+    sources: Option<Vec<transfuse.Origin>> = .None
     vars_at: str = ""
     /// The private files with values that belong to what is open.
     private_vars: Vec<str> = []
@@ -634,6 +636,7 @@ pub fn App.text_of(s: App, side: Which) -> Option<Which> {
         let there = s.run.dir.is_empty() && (s.shown() is .Example || s.live is .Some(_) || s.imported || (!s.sending && s.result is .Some(r) && (r.status > 0 || s.shown() is .Sent || s.displayed() is .Pinned)))
         return if there { .Some(s.displayed()) } else { .None }
     }
+    if s.ask is .Vars && s.sources is .Some(_) { return .None }
     match s.ask {
         .Headers | .Vars | .Before | .After => .Some(s.ask)
         .Body => {
@@ -761,6 +764,7 @@ priv fn App.edited(mut s: App, mut cmds: ui.Cmds<Msg>) {
 
 /// The same for what isn't sent, such as a check. The reply on show still belongs to the request.
 priv fn App.noted(mut s: App, mut cmds: ui.Cmds<Msg>) {
+    s.sources = .None
     s.dirty = true
     s.tucked = false
     s.save_soon(mut cmds)
@@ -984,6 +988,7 @@ priv fn App.keep_private(mut s: App) needs { std.sys.Fs } {
 
 /// Keeps the Variables tab on a file that belongs to what is open.
 priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
+    s.sources = .None
     s.around = transfuse.sign_around(s.folder, transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
     let name = transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x")
     s.may_run = transfuse.may_run(s.folder, transfuse.root_of(name))
@@ -999,6 +1004,7 @@ priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
     // A private file starts with the names that still need a value.
     for (open, _) in s.open_scopes() { if transfuse.private_for(open) == path { for name in transfuse.blank_secrets(s.folder, open) { if !"\n$text".contains("\n$name=") { text.push(if text.is_empty() || text.ends_with("\n") { "$name=\n" } else { "\n$name=\n" }) } } } }
     s.vars = transfuse.Code.of(text, "vars", true)
+    s.sources = .None
     s.vars_at = path.clone()
     s.vars_was = s.vars_file()
     s.clash_vars = false
@@ -1775,7 +1781,12 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.act(which, act, pane, mut cmds)
             if typed && (which is .Headers || which is .Body || which is .Graph || which is .GraphVars) { s.suggest(.Some(which), s.code(which).caret) }
         }
+        .Sources => {
+            if s.sources is .Some(_) { s.sources = .None }
+            else if s.store_vars() { s.sources = .Some(transfuse.origins(s.folder, s.inside(), s.env, s.values_now(), s.request())) }
+        }
         .Send => {
+            s.sources = .None
             let r = s.request()
             if s.talk.line is .Open {
                 if r.body.is_empty() && !s.talk.rpc { s.ask = .Body; return }
@@ -2098,7 +2109,7 @@ priv fn App.suggest(mut s: App, side: Option<Which>, end: u64) needs { std.sys.F
 }
 
 /// A value in one short line, without the mark of one that came from a reply.
-priv fn shown_value(value: str) -> str {
+fn shown_value(value: str) -> str {
     let out = value.replace("\u{1}", "").replace("\u{2}", "").replace("\n", " ")
     if out.len() > 60 { "${out[0..std.text.floor_char_boundary(out, 60)]}…" } else { out }
 }

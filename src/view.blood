@@ -1800,13 +1800,40 @@ priv fn row_field(p: Paint, mut v: ui.View<Msg>, empty: bool, live: bool) -> ui.
 /// The Variables tab: whose values it shows, and the values.
 priv fn values(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
+    if s.sources is .Some(items) {
+        v.row("source-title", bar_box(p, mut v)) { mut v =>
+            v.text("title", "Variable sources", v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_SEMIBOLD) }))
+            v.space()
+            link(p, mut v, "back", "Done", .Sources)
+        }
+        let scopes = s.scopes()
+        let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+        v.scroll("sources", ui.Box { h: .Fixed(h - p.bar_h()), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.all(14.0) }) }) { mut v =>
+            if items.is_empty() { v.text_box("none", "Use {{name}} in the address, headers or body to see its source here.", .Fill, .Hug, quiet) }
+            for i in 0..items.len() {
+                let item = items[i]
+                v.col("source$i", ui.Box { h: .Hug, gap: 5.0 }) { mut v =>
+                    v.row("label", ui.Box { h: .Hug, gap: 6.0 }) { mut v =>
+                        v.text_box("name", item.name, .Fill, .Hug, v.style(ui.Style { color: .Some(rgb(p.property)), font: s.mono() }))
+                        for k in 0..scopes.len() { if scopes[k].0 == item.source { link(p, mut v, "edit", "Edit source", .Choose(.Scope, k)) } }
+                    }
+                    if !item.value.is_empty() { v.text_box("value", shown_value(item.value), .Fill, .Hug, v.style(ui.Style { color: .Some(rgb(p.ink)), font: s.mono() })) }
+                    v.text_box("from", if item.source.is_empty() { "No value" } else { item.source.clone() }, .Fill, .Hug, quiet)
+                    if !item.others.trim().is_empty() { v.text_box("other", "Overrides  ${item.others.trim()}", .Fill, .Hug, quiet) }
+                    v.rect("line", ui.Box { h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
+                }
+            }
+        }
+        return
+    }
     let rules = transfuse.rules_in(s.headers.text)
     // A few rules show at once, and the others scroll.
     let below = if s.on_socket() { 0.0 } else { HINT_H * 2.0 + std.num.min(rules.len() + 1, 3).to_f32() * 34.0 + 8.0 }
     let h = h - below
     v.col("vars", ui.Box { w: .Fixed(w), h: .Fixed(h + below) }) { mut v =>
         v.row("scope", ui.Box { h: .Fixed(p.bar_h()), gap: 8.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
-            v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.42) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
+            link(p, mut v, "sources", "Sources", .Sources)
+            v.col("pick", ui.Box { w: if s.on_env() { .Fixed(w * 0.36) } else { .Fill }, h: .Hug }) { mut v => picker(s, mut v, "which", .Scope, 28.0) }
             if s.on_env() {
                 v.field("name", "Name", s.env_name, small_field(p, mut v, s.env_name.is_empty()), { move t => Msg.EnvName(move t) })
                 ui.kit.button(mut v, "delete", if s.sure_env { "Sure?" } else { "Delete" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .DeleteEnv)
