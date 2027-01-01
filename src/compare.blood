@@ -6,6 +6,46 @@ const PIN_MAX: u64 = 64_000
 struct Pin {
     status: i64, micros: i64, size: u64, body: Vec<u8>
     summary: str = "", before: str = "", after: str = ""
+    removed: u64 = 0, added: u64 = 0
+}
+
+/// Open the saved bytes in their own read-only pane. The latest reply can be filtered or in Base64.
+fn Pin.display(pin: Pin, indent: u64) -> transfuse.Code {
+    let text: Option<str> = try std.text.from_utf8_slice(pin.body)
+    if text is .Some(t) && !t.contains("\0") {
+        let json = t.trim().starts_with("{") || t.trim().starts_with("[")
+        if json && pin.size == pin.body.len() {
+            let reply = transfuse.Reply { body: pin.body.clone() }
+            if reply.readable_as(true, indent) is .Some((shown, lang)) && shown.len() <= 256_000 {
+                return transfuse.Code.of(shown, lang, false)
+            }
+        }
+        return transfuse.Code.of(t, if json { "json" } else { "" }, false)
+    }
+    transfuse.Code.of(transfuse.hex_rows(pin.body, 8), "hex", false)
+}
+
+fn App.clear_pin(mut s: App) {
+    s.viewing = .Reply
+    s.pinned = transfuse.Code { editable: false }
+    s.diff = transfuse.Code { editable: false }
+    s.pin = .None
+}
+
+/// The reply tab can show one of three independently scrollable texts.
+fn App.displayed(s: App) -> Which { if s.shown() is .Reply { s.viewing } else { s.shown() } }
+
+/// The checks and detailed timings belong to the latest reply alone.
+fn App.latest_details(s: App) -> bool { !(s.displayed() is .Pinned || s.displayed() is .Diff) }
+
+fn App.compare(mut s: App, r: transfuse.Reply) {
+    s.viewing = .Reply
+    if !r.rpc.is_empty() { s.clear_pin(); return }
+    let .Some(pin) = std.mem.replace(mut s.pin, .None) else { return }
+    s.diff = pin.compare(r, s.choices.indent)
+    if !s.diff.text.is_empty() && s.filter.trim().is_empty() { s.viewing = .Diff }
+    s.pin = .Some(move pin)
+    s.trim_shelf()
 }
 
 fn App.can_pin(s: App) -> bool {
@@ -25,10 +65,12 @@ fn App.pin_reply(mut s: App) {
 }
 
 /// Compare once when the reply arrives. Formatting and filtering don't change the bytes.
-fn Pin.compare(mut pin: Pin, r: transfuse.Reply) {
+fn Pin.compare(mut pin: Pin, r: transfuse.Reply, indent: u64 = 2) -> transfuse.Code {
+    pin.removed = 0
+    pin.added = 0
     pin.before = ""
     pin.after = ""
-    if r.status == 0 { pin.summary = ""; return }
+    if r.status == 0 { pin.summary = ""; return transfuse.Code { editable: false } }
     let body = if r.raw.is_empty() { r.body.view_of() } else { r.raw.view_of() }
     let end = std.num.min(pin.body.len(), body.len())
     let at: u64 = 0
@@ -37,11 +79,17 @@ fn Pin.compare(mut pin: Pin, r: transfuse.Reply) {
         pin.summary = if pin.size == body.len() { "First 64 KB match" } else { "Size changed beyond 64 KB" }
     } else if at == pin.size && at == body.len() {
         pin.summary = "Body unchanged"
+    } else if pin.size <= PIN_MAX && body.len() <= PIN_MAX && json_diff(pin.body, body, indent) is .Some(found) {
+        pin.removed = found.removed
+        pin.added = found.added
+        pin.summary = if found.removed + found.added == 0 { "Same JSON, different bytes" } else { "JSON changed" }
+        return transfuse.Code.of(found.text, "json-diff", false)
     } else {
         pin.summary = "Body changed at byte ${at + 1}"
         pin.before = excerpt(pin.body, at)
         pin.after = excerpt(body, at)
     }
+    transfuse.Code { editable: false }
 }
 
 /// Keep some context before the change, even on a single long line of JSON.

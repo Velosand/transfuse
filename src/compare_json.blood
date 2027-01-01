@@ -1,0 +1,82 @@
+namespace transfuse.app
+
+/// A read-only, unified view. Each line starts with a space, minus or plus.
+struct JsonDiff { text: str = "", removed: u64 = 0, added: u64 = 0, indent: str }
+
+priv fn JsonDiff.line(mut d: JsonDiff, mark: str, pad: str, value: str, comma: bool) -> bool {
+    if !d.text.is_empty() { d.text.push("\n") }
+    d.text.push("$mark $pad$value${if comma { "," } else { "" }}")
+    if mark == "-" { d.removed += 1 }
+    if mark == "+" { d.added += 1 }
+    // Deep indentation must not turn a small input into a large reply.
+    d.text.len() <= 256_000
+}
+
+/// A new or removed value, including everything inside it.
+priv fn JsonDiff.whole(mut d: JsonDiff, v: std.json.Value, mark: str, pad: str, label: str, comma: bool) -> bool {
+    if v is .Object { keys, values } {
+        if !d.line(mark, pad, "$label{", false) { return false }
+        for i in 0..keys.len() {
+            if !d.whole(values[i], mark, "$pad${d.indent}", "${std.json.encode(keys[i])}: ", i + 1 < keys.len()) { return false }
+        }
+        return d.line(mark, pad, "}", comma)
+    }
+    if v is .List { items } {
+        if !d.line(mark, pad, "$label[", false) { return false }
+        for i in 0..items.len() {
+            if !d.whole(items[i], mark, "$pad${d.indent}", "", i + 1 < items.len()) { return false }
+        }
+        return d.line(mark, pad, "]", comma)
+    }
+    d.line(mark, pad, "$label${v.encode()}", comma)
+}
+
+/// Use the latest field order. A reordered object isn't a change. Bound searches
+/// in wide objects and fall back to bytes if a field name isn't unique.
+priv fn JsonDiff.walk(mut d: JsonDiff, a: std.json.Value, b: std.json.Value, pad: str, label: str, comma: bool) -> bool {
+    if a is .Object { keys, values } && b is .Object { keys: names, values: items } {
+        if keys.len() > 256 || names.len() > 256 || !d.line(" ", pad, "$label{", false) { return false }
+        let next = "$pad${d.indent}"
+        let seen: Vec<str> = []
+        for i in 0..keys.len() {
+            if seen.contains(keys[i]) { return false }
+            seen.push(keys[i].clone())
+            if b.get_view(keys[i]) is .None && !d.whole(values[i], "-", next, "${std.json.encode(keys[i])}: ", i + 1 < keys.len()) { return false }
+        }
+        seen.clear()
+        for i in 0..names.len() {
+            if seen.contains(names[i]) { return false }
+            seen.push(names[i].clone())
+            let key = "${std.json.encode(names[i])}: "
+            let more = i + 1 < names.len()
+            if a.get_view(names[i]) is .Some(old) {
+                if !d.walk(old, items[i], next, key, more) { return false }
+            } else if !d.whole(items[i], "+", next, key, more) { return false }
+        }
+        return d.line(" ", pad, "}", comma)
+    }
+    if a.is_array() && b.is_array() {
+        if !d.line(" ", pad, "$label[", false) { return false }
+        let next = "$pad${d.indent}"
+        for i in 0..std.num.max(a.len(), b.len()) {
+            if a.at_view(i) is .Some(old) {
+                if b.at_view(i) is .Some(new) {
+                    if !d.walk(old, new, next, "", i + 1 < b.len()) { return false }
+                } else if !d.whole(old, "-", next, "", i + 1 < a.len()) { return false }
+            } else if b.at_view(i) is .Some(new) && !d.whole(new, "+", next, "", i + 1 < b.len()) { return false }
+        }
+        return d.line(" ", pad, "]", comma)
+    }
+    if a == b { return d.whole(b, " ", pad, label, comma) }
+    d.whole(a, "-", pad, label, comma) && d.whole(b, "+", pad, label, comma)
+}
+
+fn json_diff(before: [u8], after: [u8], indent: u64) -> Option<JsonDiff> {
+    let a: Option<std.json.Value> = try std.json.decode_value_bytes(before, 64)
+    let .Some(a) = move a else { return .None }
+    if !a.is_array() && !a.is_object() { return .None }
+    let b: Option<std.json.Value> = try std.json.decode_value_bytes(after, 64)
+    let .Some(b) = move b else { return .None }
+    let d = JsonDiff { indent: if indent == 0 { "\t" } else { " ".repeat(indent) } }
+    if d.walk(a, b, "", "", false) { .Some(move d) } else { .None }
+}

@@ -1,0 +1,27 @@
+namespace transfuse.app
+
+test "the diff matches fields by name, list items by position, and missing values separately from null" {
+    let a = std.bytes.of_str("{\"items\":[{\"id\":1,\"tag\":null},3],\"a.b\":\"x\"}")
+    let b = std.bytes.of_str("{\"a.b\":\"x\",\"items\":[{\"id\":\"1\",\"new\":false},3,4]}")
+    let .Some(d) = json_diff(a, b, 2) else { assert false; return }
+    assert d.removed == 2 && d.added == 3 && d.text.contains("    \"a.b\": \"x\",")
+    assert d.text.contains("-       \"tag\": null") && d.text.contains("+       \"new\": false")
+    assert d.text.contains("-       \"id\": 1,\n+       \"id\": \"1\",") && d.text.contains("+     4")
+    let .Some(same) = json_diff(std.bytes.of_str("{\"a\":1,\"b\":2}"), std.bytes.of_str("{ \"b\":2, \"a\":1 }"), 2) else { assert false; return }
+    assert same.removed == 0 && same.added == 0
+}
+
+test "ambiguous or incomplete JSON stays in the byte comparison" {
+    for text in ["{", "{\"a\":1,\"a\":2}", "{\"a\":\"${"a".repeat(PIN_MAX)}\"}"] {
+        let p = Pin { status: 200, micros: 0, size: 7, body: std.bytes.of_str("{\"a\":2}") }
+        assert p.compare(json_reply(text)).text.is_empty() && p.summary.starts_with("Body changed")
+    }
+}
+
+test "a wrapped line keeps its sign and a change of type colours the whole new object" {
+    let p = Pin { status: 200, micros: 0, size: 3, body: std.bytes.of_str("[1]") }
+    let c = p.compare(json_reply("[{\"name\":\"${"é".repeat(80)}\"}]"))
+    let _ = c.lay(24, 14.0, 2)
+    assert c.diff_mark(0) == 32 && c.diff_mark(1) == 45 && c.count() > 6
+    for i in 2..c.count() - 1 { assert c.diff_mark(i) == 43 }
+}

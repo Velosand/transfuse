@@ -15,11 +15,11 @@ test "a pin compares the original reply through edits, retries and changes of vi
         tell(mut s, .Url("a.test/products?limit=2"))
         tell(mut s, .Send)
         s.arrived(transfuse.Reply { status: 404, micros: 42000, body: std.bytes.of_str("{\"a\":2}") })
-        assert s.pin is .Some(p) && p.status == 200 && p.micros == 1500 && p.summary == "Body changed at byte 6"
-            && p.before == "{\"a\":1}" && p.after == "{\"a\":2}"
+        assert s.pin is .Some(p) && p.status == 200 && p.micros == 1500 && p.added == 1 && p.removed == 1
+        assert s.viewing is .Diff && s.diff.text == "  {\n-   \"a\": 1\n+   \"a\": 2\n  }"
         tell(mut s, .Send)
         s.arrived(transfuse.Reply { error: "Connection failed" })
-        assert s.pin is .Some(p) && p.summary.is_empty() && p.after.is_empty()
+        assert s.pin is .Some(p) && p.summary.is_empty() && s.diff.text.is_empty() && s.viewing is .Reply
         tell(mut s, .Send)
         s.arrived(sample())
         assert s.pin is .Some(p) && p.summary == "Body unchanged" && p.before.is_empty()
@@ -78,4 +78,48 @@ test "a line break and a typed backslash look different" {
     let pin = Pin { status: 200, micros: 0, size: 7, body: std.bytes.of_str("one\ntwo") }
     pin.compare(json_reply("one\\ntwo"))
     assert pin.before == "one\\ntwo" && pin.after == "one\\\\ntwo"
+}
+
+test "the inline diff, pinned JSON and latest Base64 are separate read-only views" {
+    provide { std.sys.MemFs } {
+        let s = App.start("/box")
+        let old = "{\"message\":\"Please sign in\"}"
+        s.arrived(transfuse.Reply { status: 401, body: std.bytes.of_str(old) })
+        s.keep_raw(std.bytes.of_str(old))
+        tell(mut s, .PinReply)
+        tell(mut s, .Look(.Base64))
+        s.arrived(sample())
+        s.keep_raw(sample().body.clone())
+        let latest = s.reply.text.clone()
+        assert !s.latest_details() && s.displayed() is .Diff && s.diff.text.contains("-   \"message\"") && s.diff.text.contains("+   \"a\"")
+        tell(mut s, .Compare(.Pinned))
+        assert !s.latest_details() && !s.pinned.editable && s.pinned.text.contains("Please sign in") && s.pinned.lang == "json"
+        assert s.reply.text == latest && s.reply.lang == "base64" && !s.sending
+        tell(mut s, .CopyReply)
+        assert s.copied == .Some(s.pinned.text.clone())
+        tell(mut s, .Compare(.Reply))
+        tell(mut s, .CopyReply)
+        assert s.latest_details() && s.copied == .Some(latest)
+        tell(mut s, .Compare(.Diff))
+        tell(mut s, .CopyReply)
+        assert s.copied == .Some(s.diff.text.clone()) && s.text_of(.Reply) is .Some(.Diff)
+        tell(mut s, .ClearPin)
+        assert s.pin is .None && s.diff.text.is_empty() && s.pinned.text.is_empty() && s.displayed() is .Reply
+    }
+}
+
+test "a filter stays on the latest reply and switching environments drops both comparison views" {
+    provide { std.sys.MemFs } {
+        transfuse.replace_file("/box/Test.env", "host=a.test")?
+        let s = App.start("/box")
+        s.arrived(sample())
+        s.keep_raw(sample().body.clone())
+        tell(mut s, .PinReply)
+        tell(mut s, .Filter("a"))
+        s.arrived(json_reply("{\"a\":2,\"other\":3}"))
+        assert s.displayed() is .Reply && s.reply.text == "2"
+        tell(mut s, .Compare(.Pinned))
+        tell(mut s, .Choose(.Env, 1))
+        assert s.pin is .None && s.pinned.text.is_empty() && s.diff.text.is_empty() && s.displayed() is .Reply
+    }
 }
