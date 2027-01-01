@@ -846,11 +846,11 @@ It is kept in the file `.sign-in` in that folder, as plain text. Don't share tha
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.34.0 and the memory is from 0.1.0, from 29 December 2026 to 1 January 2027.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.35.0 and the memory is from 0.1.0, from 29 December 2026 to 1 January 2027.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 2.37 MB | 502 MB |
+| **Mac**, installed | 2.39 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
 | **Windows**, installed | 4.0 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
