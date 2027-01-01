@@ -20,7 +20,7 @@ fn changes_in(c: transfuse.Code) -> ChangeList {
     list
 }
 
-fn App.clicked_change(mut s: App) {
+fn App.sync_change(mut s: App) {
     s.changes.at = .None
     let row = s.diff.row_of(s.diff.caret)
     let mark = s.diff.diff_mark(row)
@@ -80,7 +80,7 @@ test "diff jumps wrap by change group, keeping the position without context" {
     s.changes = changes_in(s.diff)
     assert s.changes.starts.len() == 2
     s.diff.caret = text.find("new")?
-    s.clicked_change()
+    s.sync_change()
     assert s.changes.at == .Some(0)
     s.jump_change(true)
     assert s.changes.at == .Some(1) && s.diff.anchor == text.find("+   another")?
@@ -90,4 +90,12 @@ test "diff jumps wrap by change group, keeping the position without context" {
     assert s.changes.at == .Some(0)
     s.change_context()
     assert s.diff.text == text && s.diff.anchor == text.find("-   old")?
+    s.diff.seek("another")
+    s.diff.jump(false, false)
+    s.sync_change()
+    assert s.changes.at == .Some(1)
+    s.change_context()
+    assert s.diff.anchor == s.diff.text.find("+   another")?
+    s.jump_change(false)
+    assert s.changes.at == .Some(0)
 }

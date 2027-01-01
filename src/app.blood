@@ -661,7 +661,7 @@ priv fn App.jump(mut s: App, back: bool, stay: bool) {
         .Some(.GraphVars) => s.query_vars.jump(back, stay)
         .Some(.Reply) => s.reply.jump(back, stay)
         .Some(.Pinned) => s.pinned.jump(back, stay)
-        .Some(.Diff) => s.diff.jump(back, stay)
+        .Some(.Diff) => { s.diff.jump(back, stay); s.sync_change() }
         .Some(.ReplyHead) => s.reply_head.jump(back, stay)
         .Some(.Sent) => s.sent.jump(back, stay)
         .Some(.Console) => s.console.jump(back, stay)
@@ -2258,7 +2258,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
-    if which is .Diff && act is .Press { .. } { s.clicked_change() }
+    if which is .Diff && (act is .Press { .. } || act is .Key { .. } || act is .Drag { .. }) { s.sync_change() }
     if changed { s.changed(which, mut cmds) }
 }
 
