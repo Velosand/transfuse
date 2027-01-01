@@ -140,7 +140,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         except OSError:
             seen.append("STREAM closed")
 
-    def answer(self):
+    # The signed lists of two versions, as release.yml makes them, but with the key that only src/update_tests.blood has. 97.0.0 has the list of 99.0.0.
+def signed(version, sign):
+    names = ["transfuse-linux-x86_64.AppImage", "transfuse-mac-arm64.zip", "transfuse-windows-x86_64-setup.exe"]
+    return (f"transfuse {version}\n" + "".join(f"{hashlib.sha256(b'MZ setup').hexdigest()}  {n}\n" for n in names) + f"signature {sign}\n").encode()
+
+
+LISTS = {f"/files/v{at}/transfuse-update.txt": signed(version, sign) for at, version, sign in [
+    ("99.0.0", "99.0.0", "IlTpvy4YgUSDkF77e72GWbaGOjS2vCBfetYo/alDNeGQJNe+fXaI3NhaI3nWwq52dV90gPG19CTvNgjVFKBjCA=="),
+    ("98.0.0", "98.0.0", "Fh342C2uyrvCmDD1/RQInCzvUjjUH5z20S+fjt42tkKrM7LsUYK03RRSVrRvup9K8I9hn57wTJvtqHCnsN+1Bg=="),
+    ("97.0.0", "99.0.0", "IlTpvy4YgUSDkF77e72GWbaGOjS2vCBfetYo/alDNeGQJNe+fXaI3NhaI3nWwq52dV90gPG19CTvNgjVFKBjCA=="),
+]}
+
+
+def answer(self):
         # A client that uses this server as its proxy asks for a whole address.
         if self.path.startswith("http://"):
             host, _, path = self.path[7:].partition("/")
@@ -161,11 +174,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out = json.dumps(seen[-20:]).encode()
         elif self.path.startswith("/latest"):
             out = {"/latest/same": b"0.0.1\n", "/latest/wrong": b"<html>Sign in</html>"}.get(self.path, b"99.0.0\n")
-        elif self.path.startswith("/release/v"):
-            setup = {"name": "transfuse-windows-x86_64-setup.exe", "digest": "sha256:" + hashlib.sha256(b"MZ setup").hexdigest()}
-            out = json.dumps({"assets": [{"name": "transfuse-mac-arm64.zip", "digest": None}] + [setup] * (self.path != "/release/v97.0.0")}).encode()
+        elif self.path in LISTS:
+            out = LISTS[self.path]
         elif self.path.startswith("/files/v"):
-            out = b"MZ setup" if self.path == "/files/v99.0.0/transfuse-windows-x86_64-setup.exe" else b"MZ other"
+            out = b"MZ setup" if self.path.startswith("/files/v99.0.0/") else b"MZ other"
         elif self.path == "/users":
             out = b'{"users":[{"id":1,"name":"Ada Lovelace","langs":["\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e","\xc3\xa9"],"admin":true},{"id":2,"name":"Alan Turing","admin":false}],"page":1,"next":null}'
         elif self.path == "/moved":

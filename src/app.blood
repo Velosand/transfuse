@@ -299,9 +299,9 @@ pub struct Talk {
 /// How the check for a new version went that the user asked for.
 pub enum Check { None, Asking, Newest, Failed }
 
-/// How far the update is that the user asked for: GitHub is asked for the checksum of the installer, the
-/// installer is on its way, or it is at `path` and can start.
-pub enum Getting { None, Sum, Setup { sum: str }, Ready { path: str }, Failed }
+/// How far the update is that the user asked for: the signed list of the release is on its way, then the new
+/// version, which is then at `path`, is put in place, and is there.
+pub enum Getting { None, List, File { sum: str }, Ready { path: str }, Placing, Done, Failed }
 
 pub struct App {
     /// The font of the headers, the body and the reply.
@@ -477,10 +477,12 @@ pub struct App {
     look_ms: u64 = 0
     newer: str = ""
     get_new: bool = false
-    /// Whether the app can install the new version itself, and how far that is.
-    in_place: bool = false
+    /// How this copy can be replaced, and how far that is.
+    place: transfuse.Place = transfuse.Place {}
     getting: Getting = .None
-    info_url: str = transfuse.RELEASE_INFO
+    /// The user copied the command that installs the new version.
+    commanded: bool = false
+    update_key: str = transfuse.UPDATE_KEY
     files_url: str = transfuse.RELEASE_FILES
     /// The check that the user asked for, and whether it is the one on its way.
     check: Check = .None
@@ -1288,7 +1290,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if s.looked.is_empty() { s.looked = "seen" }
             transfuse.keep_sent(s.folder, on && s.looked != "off", 0)
         }
-        .GetNew => s.get_new = true
+        .GetNew => if s.place.way is .Command { s.copied = .Some(transfuse.INSTALL_COMMAND); s.commanded = true } else { s.get_new = true }
         .CheckNow => s.check = .Asking
         .Settings => s.flip_settings()
         .SettingsAt(i) => { s.flip_settings(); s.group = i }
@@ -2819,6 +2821,10 @@ priv fn App.ready_step(mut s: App, name: str, r: transfuse.Request) needs { std.
 priv const LOOK_MS: u64 = 4
 priv const RUN_WAIT_MS: u64 = 60_000
 
+priv fn keep_picker(mut all: Option<transfuse.Picker>, move p: transfuse.Picker) needs { std.sys.Process } {
+    if std.mem.replace(mut all, .Some(move p)) is .Some(old) { transfuse.Picker.drop(move old) }
+}
+
 priv fn keep(mut wire: Option<transfuse.Wire>, move w: transfuse.Wire) needs { std.sys.Process } {
     if std.mem.replace(mut wire, .Some(move w)) is .Some(old) { transfuse.Wire.drop(move old) }
 }
@@ -3062,25 +3068,26 @@ fn look(mut s: App, mut asked: Option<transfuse.Wire>) -> bool needs { std.sys.F
 }
 
 /// Whether a click on the new version installs it. If that failed, the next click opens the download page.
-fn App.updates_itself(s: App) -> bool { s.in_place && !(s.getting is .Failed) }
+fn App.updates_itself(s: App) -> bool { !(s.place.way is .Page || s.place.way is .Command || s.getting is .Failed) }
 
-fn App.is_getting(s: App) -> bool { s.getting is .Sum || s.getting is .Setup { .. } || s.getting is .Ready { .. } }
+fn App.is_getting(s: App) -> bool { !(s.getting is .None || s.getting is .Failed) }
 
-priv fn ask_github(s: App, url: str) -> Option<transfuse.Wire> needs { std.sys.Fs, std.sys.Process } {
+priv fn ask_github(s: App, file: str) -> Option<transfuse.Wire> needs { std.sys.Fs, std.sys.Process } {
     let .Ok(way) = transfuse.proxy_config(s.folder) else { return .None }
+    let url = "${s.files_url}/v${s.newer}/$file"
     // A redirect must not lead to a server that anyone on the way can answer for.
     let safe = if url.starts_with("https:") { "proto = \"=https\"\nproto-redir = \"=https\"\n" } else { "" }
-    let sent: Option<transfuse.Wire> = try transfuse.Wire.start_with(transfuse.Request { url: url.clone() }, "$way${safe}max-time = 300\n")
+    let sent: Option<transfuse.Wire> = try transfuse.Wire.start_with(transfuse.Request { url }, "$way${safe}max-time = 300\n")
     move sent
 }
 
-/// Gets the installer of the new version and keeps it in `dir`. Says whether there is something new to show.
+/// Gets the new version and keeps it in `dir`. Says whether there is something new to show.
 fn fetch_new(mut s: App, mut wire: Option<transfuse.Wire>, dir: str) -> bool needs { std.sys.Fs, std.sys.Process } {
     if s.get_new && s.updates_itself() {
         s.get_new = false
         if s.is_getting() { return false }
-        let sent = ask_github(s, "${s.info_url}/v${s.newer}")
-        if move sent is .Some(w) { keep(mut wire, move w); s.getting = .Sum } else { s.getting = .Failed }
+        let sent = ask_github(s, transfuse.LIST)
+        if move sent is .Some(w) { keep(mut wire, move w); s.getting = .List } else { s.getting = .Failed }
         return true
     }
     let .Some(w) = std.mem.replace(mut wire, .None) else { return false }
@@ -3090,12 +3097,28 @@ fn fetch_new(mut s: App, mut wire: Option<transfuse.Wire>, dir: str) -> bool nee
     let got = transfuse.Wire.finish(move w)
     let before = std.mem.replace(mut s.getting, .Failed)
     if got.status != 200 || !got.error.is_empty() { return true }
-    if before is .Setup { sum } {
-        if transfuse.keep_setup(dir, got.body, sum) is .Some(path) { s.getting = .Ready { path } }
-    } else if transfuse.setup_sum(got.body) is .Some(sum) {
-        let sent = ask_github(s, "${s.files_url}/v${s.newer}/${transfuse.SETUP}")
-        if move sent is .Some(w) { keep(mut wire, move w); s.getting = .Setup { sum } }
+    let file = transfuse.update_file(s.place.way)
+    if before is .File { sum } {
+        if transfuse.keep_update(dir, file, got.body, sum) is .Some(path) { s.getting = .Ready { path } }
+    } else if transfuse.listed_sum(got.body, s.update_key, s.newer, file) is .Some(sum) {
+        let sent = ask_github(s, file)
+        if move sent is .Some(w) { keep(mut wire, move w); s.getting = .File { sum } }
     }
+    true
+}
+
+/// Puts the new version in place. Says whether there is something new to show. Once it is `.Done`, the app closes and the new one opens.
+fn place_new(mut s: App, mut placing: Option<transfuse.Picker>) -> bool needs { std.sys.Process } {
+    if s.getting is .Ready { path } {
+        // The installer waits for the app to close.
+        if s.place.way is .Setup { s.getting = if transfuse.start_setup(path) { .Done } else { .Failed }; return true }
+        let started: Option<transfuse.Picker> = try transfuse.Picker.place(s.place, path, s.newer)
+        if move started is .Some(p) { keep_picker(mut placing, move p); s.getting = .Placing } else { s.getting = .Failed }
+        return true
+    }
+    let .Some(p) = std.mem.replace(mut placing, .None) else { return false }
+    if !p.pump() { keep_picker(mut placing, move p); return false }
+    s.getting = if transfuse.Picker.finish(move p) == .Some("placed") && transfuse.reopen(s.place) { .Done } else { .Failed }
     true
 }
 
@@ -3193,6 +3216,15 @@ priv fn own_path() -> str needs { MacWindow } {
     std.text.from_utf8_lossy(room.view_of()[0..std.num.max(n, 0).to_u64()])
 }
 
+/// Where a new version waits until it is installed. Only this user can write there.
+priv fn update_folder(home: str) -> str needs { std.sys.Env } {
+    match std.os.target() {
+        .Windows => std.path.join(std.sys.Env.var("TEMP") ?? home, "Transfuse-update")
+        .MacOs => std.path.join(std.sys.Env.var("TMPDIR") ?? home, "Transfuse-update")
+        _ => std.path.join(std.path.join(home, ".cache"), "transfuse-update")
+    }
+}
+
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost, MacWindow, transfuse.Keys } {
         if std.sys.Env.arg(0) == .Some(transfuse.PIPE_WORD) {
@@ -3239,9 +3271,12 @@ pub fn main() -> u8 {
         let exe = own_path()
         let asked: Option<transfuse.Wire> = .None
         defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
-        s.in_place = std.os.target() == .Windows && transfuse.from_setup(exe)
+        s.place = transfuse.install_place(exe, std.sys.Env.var("APPIMAGE") ?? "", std.sys.Env.var("APPDIR") ?? "")
         let update: Option<transfuse.Wire> = .None
         defer if move update is .Some(w) { transfuse.Wire.drop(move w) }
+        // Closing waits for this, so that there is always an app in its place.
+        let placing: Option<transfuse.Picker> = .None
+        defer if move placing is .Some(p) { let _ = transfuse.Picker.finish(move p) }
         let picker: Option<transfuse.Picker> = .None
         defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
         let theme: Option<transfuse.Picker> = .None
@@ -3259,7 +3294,7 @@ pub fn main() -> u8 {
         while running {
             let host = r.window_handle(ui.app.MAIN)
             s.today = transfuse.local_s() / 86_400
-            let wait = if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || acts is .Some(_) || s.due is .Some(_) || s.late is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) || rpc is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || s.picking || asked is .Some(_) || update is .Some(_) || theme is .Some(_) || s.window_ms is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS }
+            let wait = if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || acts is .Some(_) || s.due is .Some(_) || s.late is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) || rpc is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || s.picking || asked is .Some(_) || update is .Some(_) || placing is .Some(_) || theme is .Some(_) || s.window_ms is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS }
             // Nothing wakes the window when someone calls the mock server.
             r.set_idle_wait_ms(if mock is .Some(_) { std.num.min(wait, if transfuse.now_ms() < s.mock.last_ms + 1000 { LOOK_MS } else { 15 }) } else { wait })
             running = r.next(
@@ -3321,14 +3356,9 @@ pub fn main() -> u8 {
             if phone(mut s, mut rpc, exe) { r.invalidate(ui.app.MAIN) }
             if serve_mock(mut s, mut mock) { r.invalidate(ui.app.MAIN) }
             if look(mut s, mut asked) { r.invalidate(ui.app.MAIN) }
-            // Only Windows has an installer. Other systems leave this out of the app.
-            if transfuse.WINDOWS {
-                if fetch_new(mut s, mut update, std.path.join(std.sys.Env.var("TEMP") ?? home, "Transfuse-update")) { r.invalidate(ui.app.MAIN) }
-                if s.getting is .Ready { path } {
-                    // The installer waits for the app to close.
-                    if transfuse.start_setup(path) { let _ = s.store(); running = false } else { s.getting = .Failed; r.invalidate(ui.app.MAIN) }
-                }
-            }
+            if fetch_new(mut s, mut update, update_folder(home)) { r.invalidate(ui.app.MAIN) }
+            if place_new(mut s, mut placing) { r.invalidate(ui.app.MAIN) }
+            if s.getting is .Done { s.store_last(); running = false }
             let mono = s.mono()
             let _ = r.with_window(ui.app.MAIN, { mut w => s.letter_w = w.measure_text("00000000000000000000", mono.size_pt, mono.face, "") / 20.0 })
             s.room_w = info.w

@@ -108,15 +108,45 @@ test "Check now says how it went, and tells the server nothing" {
     }
 }
 
-priv fn release_with(name: str, digest: str) -> Vec<u8> {
-    std.bytes.of_str("{\"assets\":[{\"name\":\"other.zip\",\"digest\":null},{\"name\":\"$name\",\"digest\":$digest}]}")
+/// The key of the lists in tests/server.py.
+priv fn test_seed() -> [u8; 32] { [7u8; 32] }
+
+priv fn test_key() -> str { std.enc.hex_str(std.crypto.ed25519_public(test_seed())) }
+
+priv fn list_with(said: str) -> Vec<u8> {
+    std.bytes.of_str("${said}signature ${std.enc.base64_str(std.crypto.ed25519_sign_bytes(test_seed(), std.bytes.of_str(said)), .Standard)}\n")
 }
 
-test "it knows the installer by its checksum, and only updates what the installer put there" {
+test "a new version is only taken from a list that is signed and about that version" {
     let sum = std.text.repeat("ab", 32)
-    assert transfuse.setup_sum(release_with(transfuse.SETUP, "\"sha256:$sum\"")) == .Some(sum.clone())
-    for bad in ["null", "\"sha256:ab\"", "\"md5:$sum\"", "\"\"", "7"] { assert transfuse.setup_sum(release_with(transfuse.SETUP, bad)) is .None }
-    assert transfuse.setup_sum(release_with("other.exe", "\"sha256:$sum\"")) is .None && transfuse.setup_sum(std.bytes.of_str("<html>")) is .None
+    let said = "transfuse 99.0.0\n${std.text.repeat("cd", 32)}  other.zip\n$sum  new.zip\n"
+    let list = list_with(said)
+    assert transfuse.listed_sum(list, test_key(), "99.0.0", "new.zip") == .Some(sum.clone())
+    // Another version, another file, another key, and a key that isn't one.
+    assert transfuse.listed_sum(list, test_key(), "99.0.1", "new.zip") is .None && transfuse.listed_sum(list, test_key(), "99.0.0", "ew.zip") is .None
+    assert transfuse.listed_sum(list, test_key(), "99.0.0", "") is .None
+    for key in [transfuse.UPDATE_KEY, "", "zz", "abcd"] { assert transfuse.listed_sum(list, key, "99.0.0", "new.zip") is .None }
+    // Someone changed the sum, or added a line before or after the signature.
+    let text = std.text.from_utf8_lossy(list)
+    for bad in [text.replace("abab", "abac"), "$sum  new.zip\n$text", text.replace("signature ", "$sum  new.zip\nsignature "), said, "", "<html>", "${said}signature \n", "${said}signature AAAA\n", "${said}signature !\n"] {
+        assert transfuse.listed_sum(std.bytes.of_str(bad), test_key(), "99.0.0", "new.zip") is .None
+    }
+    assert transfuse.listed_sum([255u8, 10u8], test_key(), "99.0.0", "new.zip") is .None
+    assert transfuse.key_is_whole(transfuse.UPDATE_KEY)
+}
+
+test "it only replaces what it can, and says so on the button" {
+    let mac = transfuse.bundle_of("/Applications/My Apps/Transfuse.app/Contents/MacOS/transfuse")
+    assert mac.way is .Bundle && mac.at == "/Applications/My Apps/Transfuse.app"
+    for exe in ["/Volumes/Transfuse/Transfuse.app/Contents/MacOS/transfuse", "/private/var/folders/x/AppTranslocation/1/d/Transfuse.app/Contents/MacOS/transfuse", "/src/build/transfuse", ""] {
+        assert transfuse.bundle_of(exe).way is .Page
+    }
+    let inside = "/tmp/.mount_abc/usr/lib/transfuse/transfuse"
+    let image = transfuse.linux_place(inside, "/home/a/transfuse", "/tmp/.mount_abc")
+    assert image.way is .AppImage && image.at == "/home/a/transfuse"
+    // It was started from the terminal of another AppImage.
+    assert transfuse.linux_place("/usr/lib/transfuse/transfuse", "/home/a/other", "/tmp/.mount_other").way is .Command
+    assert transfuse.linux_place("/home/a/transfuse/transfuse", "", "").way is .Page
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/apps/one")?
         std.sys.Fs.make_dir_all("/apps/two")?
@@ -128,48 +158,60 @@ test "it knows the installer by its checksum, and only updates what the installe
         let s = App.start("/box")
         s.newer = "99.0.0"
         assert get_words(s) == "Get 99.0.0"
-        s.in_place = true
+        s.place = transfuse.Place { way: .Bundle, at: "/a" }
         assert get_words(s) == "Update to 99.0.0"
-        s.getting = .Sum
+        s.getting = .List
         assert get_words(s) == "Updating..."
         s.getting = .Failed
-        assert get_words(s) == "Get 99.0.0"
+        assert get_words(s) == "Get 99.0.0" && !s.updates_itself()
+        let t = App.start("/box")
+        t.newer = "99.0.0"
+        t.place = transfuse.Place { way: .Command }
+        assert get_words(t) == "Copy the command for 99.0.0"
+        tell(mut t, .GetNew)
+        assert t.copied == .Some(transfuse.INSTALL_COMMAND) && !t.get_new && get_words(t) == "Copied"
     }
 }
 
-test "it gets the installer when asked, and only keeps the right one" {
+test "it gets the new version when asked, and only keeps the right one" {
     provide { std.sys.Host } {
         if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
         let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-get")
         let wire: Option<transfuse.Wire> = .None
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
-        // The right one, another file than GitHub said, a release without an installer, and no answer.
-        for (version, port, good) in [("99.0.0", "8765", true), ("98.0.0", "8765", false), ("97.0.0", "8765", false), ("99.0.0", "1", false)] {
-            let path = std.path.join(dir, transfuse.SETUP)
-            let _: Option<()> = try std.sys.Fs.remove(path)
-            let s = App.start(dir)
-            s.in_place = true
-            s.newer = version.clone()
-            s.info_url = "http://127.0.0.1:$port/release"
-            s.files_url = "http://127.0.0.1:$port/files"
-            assert !fetch_new(mut s, mut wire, dir) && wire is .None
-            tell(mut s, .GetNew)
-            let end = transfuse.now_ms() + 10_000
-            let _ = fetch_new(mut s, mut wire, dir)
-            while s.is_getting() && !(s.getting is .Ready { .. }) && transfuse.now_ms() < end { let _ = fetch_new(mut s, mut wire, dir); std.sys.Clock.sleep(std.time.millis(1)) }
-            assert (s.getting is .Ready { .. }) == good && (s.getting is .Failed) != good && wire is .None
-            let kept: Option<bool> = try std.sys.Fs.exists(path)
-            assert kept == .Some(good) && s.updates_itself() == good
+        for way in [transfuse.Way.Setup, .Bundle, .AppImage] {
+            // The right one, another file than the list says, the list of another version, no list, and no answer.
+            for (version, port, good) in [("99.0.0", "8765", true), ("98.0.0", "8765", false), ("97.0.0", "8765", false), ("96.0.0", "8765", false), ("99.0.0", "1", false)] {
+                let path = std.path.join(dir, transfuse.update_file(way))
+                let _: Option<()> = try std.sys.Fs.remove(path)
+                let s = App.start(dir)
+                s.place = transfuse.Place { way: way.clone(), at: "/nowhere" }
+                s.newer = version.clone()
+                s.files_url = "http://127.0.0.1:$port/files"
+                s.update_key = test_key()
+                assert !fetch_new(mut s, mut wire, dir) && wire is .None
+                tell(mut s, .GetNew)
+                let end = transfuse.now_ms() + 10_000
+                let _ = fetch_new(mut s, mut wire, dir)
+                while s.is_getting() && !(s.getting is .Ready { .. }) && transfuse.now_ms() < end { let _ = fetch_new(mut s, mut wire, dir); std.sys.Clock.sleep(std.time.millis(1)) }
+                assert (s.getting is .Ready { .. }) == good && (s.getting is .Failed) != good && wire is .None
+                let kept: Option<bool> = try std.sys.Fs.exists(path)
+                assert kept == .Some(good) && s.updates_itself() == good
+            }
         }
-        // Turning the updates off stops it.
-        let s = App.start(dir)
-        s.in_place = true
-        s.newer = "99.0.0"
-        s.info_url = "http://127.0.0.1:8765/release"
-        tell(mut s, .GetNew)
-        assert fetch_new(mut s, mut wire, dir) && s.is_getting()
-        tell(mut s, .Updates(false))
-        assert fetch_new(mut s, mut wire, dir) && s.getting is .None && wire is .None
+        // Without the real key, it takes nothing. Turning the updates off stops it.
+        for off in [false, true] {
+            let s = App.start(dir)
+            s.place = transfuse.Place { way: .Bundle, at: "/nowhere" }
+            s.newer = "99.0.0"
+            s.files_url = "http://127.0.0.1:8765/files"
+            tell(mut s, .GetNew)
+            assert fetch_new(mut s, mut wire, dir) && s.is_getting()
+            if off { tell(mut s, .Updates(false)) }
+            let end = transfuse.now_ms() + 10_000
+            while s.is_getting() && transfuse.now_ms() < end { let _ = fetch_new(mut s, mut wire, dir); std.sys.Clock.sleep(std.time.millis(1)) }
+            assert wire is .None && if off { s.getting is .None } else { s.getting is .Failed }
+        }
         std.sys.Fs.remove_tree(dir)?
     }
 }
