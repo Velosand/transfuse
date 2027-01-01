@@ -2258,6 +2258,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
+    if which is .Diff && act is .Press { .. } { s.clicked_change() }
     if changed { s.changed(which, mut cmds) }
 }
 
