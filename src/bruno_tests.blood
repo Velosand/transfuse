@@ -176,4 +176,5 @@ test "OAuth 2.0 from Bruno, in both of its formats" {
 test "YAML with characters written as codes" {
     assert yaml_json("a: \"\\U0001F36B \\u00e9\"\nb: 'it''s: a :bug:'", false) == .Some("{\"a\":\"\u{1F36B} \\u00e9\",\"b\":\"it's: a :bug:\"}")
     assert yaml_json("a: \"\\UFFFFFFFF\"", false) is .None && yaml_json("a: \"\\U0000D800\"", false) is .None && yaml_json("a: \"\\U12\"", false) is .None
+    assert yaml_json("a: \"\\x0é\"", false) is .None && yaml_json("a: \"\\u000é\"", false) is .None && yaml_json("a: \"\\xZZ\"", false) is .None && yaml_json("a: \"\\u123g\"", false) is .None
 }

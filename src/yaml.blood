@@ -335,8 +335,11 @@ priv fn run(s: str, start: u64, q: u8) -> Run {
             let hex: u64 = if c == 120 { 2 } else if c == 117 { 4 } else { 0 }
             if hex > 0 {
                 if i + hex > s.len() { r.bad = true; return r }
+                for k in i..i + hex {
+                    if std.enc.hex_nibble(s.byte(k)) is .None { r.bad = true; return r }
+                }
                 r.json.push(if hex == 2 { "\\u00" } else { "\\u" })
-                r.json.push(s[i..std.text.floor_char_boundary(s, i + hex)])
+                r.json.push(s[i..i + hex])
                 i += hex
                 continue
             }
