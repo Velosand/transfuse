@@ -2248,7 +2248,11 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .After => change(mut s.after, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .Pinned => change(mut s.pinned, act, pane)
-        .Diff => change(mut s.diff, act, pane)
+        .Diff => {
+            let changed = change(mut s.diff, act, pane)
+            if act is .Press { .. } || act is .Key { .. } || act is .Drag { .. } { s.sync_change() }
+            changed
+        }
         .ReplyHead => change(mut s.reply_head, act, pane)
         .Sent => change(mut s.sent, act, pane)
         .Console => change(mut s.console, act, pane)
@@ -2258,7 +2262,6 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Graph => change(mut s.query, act, pane)
         .GraphVars => change(mut s.query_vars, act, pane)
     }
-    if which is .Diff && (act is .Press { .. } || act is .Key { .. } || act is .Drag { .. }) { s.sync_change() }
     if changed { s.changed(which, mut cmds) }
 }
 
