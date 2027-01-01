@@ -1,0 +1,210 @@
+namespace transfuse
+
+priv const ONE: str = r##"{"openapi": "3.0.0", "info": {"title": "Shop"}, "servers": [{"url": "https://a.test/v1"}],
+  "components": {"securitySchemes": {"t": {"type": "http", "scheme": "bearer"}}}, "security": [{"t": []}],
+  "paths": {
+    "/pets": {
+      "get": {"summary": "List", "tags": ["Pets"], "parameters": [{"name": "limit", "in": "query", "schema": {"type": "integer"}}, {"name": "old", "in": "query", "schema": {"type": "string"}}, {"name": "X-Old", "in": "header", "required": true, "example": "1"}]},
+      "post": {"summary": "Add", "tags": ["Pets"], "requestBody": {"content": {"application/json": {"example": {"name": "Rex", "age": 1, "chip": {"code": 5}, "gone": true, "tags": [{"a": 1}]}}}}}
+    },
+    "/pets/{id}": {"get": {"summary": "Show", "tags": ["Pets"]}, "delete": {"summary": "Delete", "tags": ["Pets"]}},
+    "/login": {"post": {"summary": "Login", "requestBody": {"content": {"application/x-www-form-urlencoded": {"schema": {"required": ["user"], "properties": {"user": {"type": "string"}, "stay": {"type": "string"}}}}}}}},
+    "/old": {"get": {"summary": "Old"}}
+  }}"##
+
+/// The same API later: other parameters and fields, another path for Login, another server, no `/old`, and something new.
+priv const TWO: str = r##"{"openapi": "3.0.0", "info": {"title": "Shop"}, "servers": [{"url": "https://b.test/v2"}],
+  "components": {"securitySchemes": {"t": {"type": "http", "scheme": "bearer"}}}, "security": [{"t": []}],
+  "paths": {
+    "/pets": {
+      "get": {"summary": "List all", "tags": ["Animals"], "parameters": [{"name": "limit", "in": "query", "required": true, "schema": {"type": "integer"}}, {"name": "page", "in": "query", "schema": {"type": "integer"}}, {"name": "X-New", "in": "header", "required": true, "example": "2"}]},
+      "post": {"summary": "Add", "tags": ["Pets"], "requestBody": {"content": {"application/json": {"example": {"name": "Max", "age": 2, "chip": {"code": 5, "kind": "x"}, "colour": "red", "tags": [{"a": 1, "b": 2}]}}}}}
+    },
+    "/pets/{petId}": {"get": {"summary": "Show", "tags": ["Pets"]}, "delete": {"summary": "Delete", "tags": ["Pets"]}},
+    "/sign-in": {"post": {"summary": "Login", "requestBody": {"content": {"application/x-www-form-urlencoded": {"schema": {"required": ["user", "code"], "properties": {"user": {"type": "string"}, "stay": {"type": "string"}, "code": {"type": "string"}}}}}}}},
+    "/new": {"get": {"summary": "New", "parameters": [{"name": "q", "in": "query", "required": true}]}}
+  }}"##
+
+priv fn made_from(text: str) -> Made { if read_openapi(text) is .Some(d) { made_of(import_openapi(d, [])) } else { Made {} } }
+
+/// Imports a file into an empty folder.
+priv fn first(text: str) needs { std.sys.Fs } {
+    let .Some(d) = read_openapi(text) else { return }
+    let got = import_openapi(d, [])
+    let saved: Vec<Saved> = []
+    let _ = keep_import("/box", got, mut saved)
+    let _ = keep_made("/box", "Shop", made_of(got))
+}
+
+priv fn all() -> Vec<Saved> needs { std.sys.Fs } { load("/box") catch { _ => [] } }
+
+priv fn plan_for(text: str) -> Plan needs { std.sys.Fs } { plan_of("/box", "Shop", all(), made_from(text)) }
+
+priv fn step_of(p: Plan, name: str) -> Step {
+    for s in p.steps { if s.name == "Shop/$name" { return s.clone() } }
+    Step { turn: .Same, name: "nothing" }
+}
+
+priv fn file(name: str) -> str needs { std.sys.Fs } { read_text("/box/Shop/$name") ?? "" }
+
+test "the same OpenAPI file again changes nothing" {
+    provide { std.sys.MemFs } {
+        for text in [ONE, TWO] {
+            first(text)
+            let p = plan_for(text)
+            assert p.known && p.vars.is_empty() && p.steps.len() > 5
+            for s in p.steps { assert s.turn is .Same && s.kept.is_empty() && !s.name.is_empty() }
+            std.sys.Fs.remove_tree("/box")?
+        }
+        // Also one with all that the import knows.
+        let text = ""
+        provide { std.sys.Host } { text = std.sys.Fs.read_text("tests/openapi.yaml")? }
+        let .Some(d) = read_openapi(text) else { assert false; return }
+        let got = import_openapi(d, [])
+        let saved: Vec<Saved> = []
+        let _ = keep_import("/box", got, mut saved)
+        assert keep_made("/box", "Pet Shop", made_of(got))
+        for known in [true, false] {
+            if !known { std.sys.Fs.remove("/box/Pet Shop/.openapi")? }
+            let p = plan_of("/box", "Pet Shop", all(), made_of(got))
+            assert p.known == known && p.steps.len() == 6 && p.vars.is_empty()
+            for s in p.steps { assert s.turn is .Same && s.kept.is_empty() }
+        }
+    }
+}
+
+test "requests that nobody changed become what the new file makes" {
+    provide { std.sys.MemFs } {
+        first(ONE)
+        let p = plan_for(TWO)
+        assert p.all(.Add).len() == 1 && p.all(.Change).len() == 3 && p.all(.Drop).len() == 1
+        assert step_of(p, "Pets/List").about == "new: query page, header X-New; changed: query limit; gone: query old, header X-Old"
+        assert step_of(p, "Pets/Add").about == "new: body chip.kind, body tags[].b, body colour; changed: body name, body age; gone: body gone"
+        assert step_of(p, "Login").about == "new: form code; changed: address"
+        // Nothing is written before the user says so.
+        assert file("New.http").is_empty() && file("Pets/List.http").contains("X-Old")
+        let (said, failed) = renew("/box", p, made_from(TWO), [true, true, true])
+        assert said == "Updated the Shop folder: added 1 request, changed 3 requests, removed 1 request." && failed.is_empty()
+        let now = made_from(TWO)
+        for s in all() {
+            let known = false
+            for m in now.list { if spot_of(m.request) == spot_of(s.request) {
+                known = true
+                assert m.request.rows(.Query) == s.request.rows(.Query)
+                assert m.request.body == s.request.body
+                for l in header_lines(m.request) { assert line_at(header_lines(s.request), l.key) is .Some(_) }
+                assert header_lines(m.request).len() == header_lines(s.request).len()
+            } }
+            assert known
+        }
+        assert all().len() == now.list.len() && file("Old.http").is_empty()
+        assert file("variables.env").contains("baseUrl=https://b.test/v2\n") && !file("variables.env").contains("petId=") && file("variables.env").contains("bearerToken=\n")
+        for s in plan_for(TWO).steps { assert s.turn is .Same }
+    }
+}
+
+test "what the user changed stays after an update" {
+    provide { std.sys.MemFs } {
+        first(ONE)
+        let list = all()
+        for s in list {
+            let r = s.request.clone()
+            let to = s.name.clone()
+            if s.name == "Shop/Pets/List" {
+                to = "Shop/Mine/Pets of all"
+                r.url = "{{baseUrl}}/pets?limit=50&mine=1"
+                r.headers = "Authorization: Bearer {{other}}\n# query: old=\nX-Old: 1\n# @set next = data.next\nX-Mine: 3"
+                r.before = "pm.test()"
+            }
+            if s.name == "Shop/Pets/Add" { r.body = "{\"name\": \"Bob\", \"age\": 1, \"own\": [1, 2], \"chip\": {\"code\": 9}, \"gone\": false}"; r.example = .Some(Example { status: 418 }) }
+            if s.name == "Shop/Pets/Show" { r.url = "{{baseUrl}}/pets/7" }
+            if s.name == "Shop/Pets/Delete" { std.sys.Fs.remove("/box/Shop/Pets/Delete.http")?; continue }
+            if s.name == "Shop/Old" { r.headers = "A: b" }
+            std.sys.Fs.remove(path_of("/box", s.name))?
+            save("/box", to, r)?
+        }
+        save("/box", "Shop/Own", Request { url: "{{baseUrl}}/own" })?
+        std.sys.Fs.write("/box/Shop/variables.env", std.bytes.of_str("# mine\nbaseUrl=http://localhost:1\nbearerToken=\nid=4"))?
+        let p = plan_for(TWO)
+        let gone = p.all(.Drop)
+        assert gone.len() == 1 && gone[0].about == "you changed this one"
+        let (said, failed) = renew("/box", p, made_from(TWO), [true, true, false])
+        assert failed.is_empty() && said.ends_with("added 1 request, changed 3 requests.")
+        let r = Request.from_file(file("Mine/Pets of all.http"))
+        assert r.url == "{{baseUrl}}/pets?limit=50&mine=1" && r.before == "pm.test()"
+        assert r.headers.contains("Bearer {{other}}") && r.headers.contains("# @set next = data.next") && r.headers.contains("X-Mine: 3") && r.headers.contains("X-New: 2") && r.headers.contains("# query: page=")
+        assert !r.headers.contains("X-Old") && !r.headers.contains("query: old")
+        let add = Request.from_file(file("Pets/Add.http"))
+        assert pretty(add.body) == pretty("{\"name\": \"Bob\", \"age\": 2, \"own\": [1, 2], \"chip\": {\"code\": 9, \"kind\": \"x\"}, \"gone\": false, \"colour\": \"red\"}")
+        assert add.example == .Some(Example { status: 418 }) && step_of(p, "Pets/Add").kept == "body name, body gone"
+        // A request with a value in its path is the same one, one that was deleted stays away, and the user's own isn't touched.
+        assert file("Pets/Show.http").starts_with("GET {{baseUrl}}/pets/7\n") && file("Pets/Delete.http").is_empty() && file("Own.http").starts_with("GET {{baseUrl}}/own\n")
+        assert file("Pets/List.http").is_empty() && file("Animals/List all.http").is_empty()
+        assert file("variables.env") == "# mine\nbaseUrl=http://localhost:1\nbearerToken=\nid=4\nq=\n"
+        // What wasn't ticked is asked again, and nothing else is.
+        let again = plan_for(TWO)
+        assert again.all(.Drop).len() == 1 && again.all(.Add).is_empty() && again.all(.Change).is_empty()
+        for s in again.steps { assert s.kept.is_empty() }
+    }
+}
+
+test "changes that weren't ticked come up again" {
+    provide { std.sys.MemFs } {
+        first(ONE)
+        let _ = renew("/box", plan_for(TWO), made_from(TWO), [true, false, false])
+        assert file("New.http").starts_with("GET ") && file("Pets/List.http").contains("X-Old")
+        let p = plan_for(TWO)
+        assert p.all(.Add).is_empty() && p.all(.Change).len() == 3
+        let _ = renew("/box", p, made_from(TWO), [true, true, false])
+        assert !file("Pets/List.http").contains("X-Old") && plan_for(TWO).all(.Change).is_empty()
+    }
+}
+
+test "a folder from an older version only gets what is missing" {
+    provide { std.sys.MemFs } {
+        first(ONE)
+        std.sys.Fs.remove("/box/Shop/.openapi")?
+        let home = home_of("/box", all(), made_from(TWO), "")
+        assert home == .Some("Shop")
+        let p = plan_for(TWO)
+        assert !p.known && p.all(.Drop).is_empty()
+        let (_, failed) = renew("/box", p, made_from(TWO), [true, true, false])
+        assert failed.is_empty()
+        let add = file("Pets/Add.http")
+        assert add.contains("\"Rex\"") && add.contains("\"gone\"") && add.contains("\"colour\": \"red\"") && file("Old.http").starts_with("GET ")
+        assert file("variables.env").contains("baseUrl=https://a.test/v1\n")
+        assert plan_for(TWO).known && plan_for(TWO).all(.Change).is_empty()
+    }
+}
+
+test "an update finds its folder, and leaves others and odd files alone" {
+    provide { std.sys.MemFs } {
+        first(ONE)
+        save("/box", "Other/List", Request { url: "{{baseUrl}}/pets" })?
+        save("/box", "Shop 2/x", Request { url: "{{baseUrl}}/nothing" })?
+        assert home_of("/box", all(), made_from(TWO), "Other/List") == .Some("Shop")
+        // It was moved into another folder.
+        std.sys.Fs.make_dir_all("/box/Work")?
+        std.sys.Fs.rename("/box/Shop", "/box/Work/My shop")?
+        assert home_of("/box", all(), made_from(TWO), "") == .Some("Work/My shop")
+        let other = made_from(r##"{"openapi": "3.0.0", "info": {"title": "Bank"}, "paths": {"/a": {"get": {}}}}"##)
+        assert home_of("/box", all(), other, "") is .None
+        // A broken note is like none.
+        std.sys.Fs.write("/box/Work/My shop/.openapi", std.bytes.of_str("{\"requests\": 3, <<<<"))?
+        assert made_in("/box", "Work/My shop") is .None
+        let p = plan_of("/box", "Work/My shop", all(), made_from(TWO))
+        assert !p.known
+        // A text with names outside quotes isn't JSON, so the user's stays and the app says so.
+        let (r, x) = mixed(.Some(Request { body: "{\"a\": 1}" }), Request { body: "{\"a\": {{n}}}" }, Request { body: "{\"a\": 1, \"b\": 2}" })
+        assert r.body == "{\"a\": {{n}}}" && x.kept == ["body"]
+        // A new kind of body only takes the place of one that nobody changed.
+        let form = Request { headers: "Content-Type: application/x-www-form-urlencoded\n# form: b=", body: "a=1" }
+        let json = Request { headers: "Content-Type: application/json", body: "{}" }
+        let (r, _) = mixed(.Some(form.clone()), form, json)
+        assert r.headers == json.headers && r.body == "{}"
+        let (r, _) = mixed(.Some(json.clone()), json, form)
+        assert r.body == "a=1" && r.headers.contains("# form: b=") && r.shape() is .Form
+        let (r, x) = mixed(.Some(form.clone()), Request { body: "a=2", ..form.clone() }, json)
+        assert r.body == "a=2" && x.kept == ["body"]
+    }
+}

@@ -616,3 +616,40 @@ test "variables that another program changed aren't overwritten, and quitting ke
         assert read_file("/box/a.http") == "GET theirs.test\n\n" && read_file("/box/a copy.http") == "GET mine.test\n\n"
     }
 }
+
+test "a newer OpenAPI file asks before it updates its folder" {
+    provide { transfuse.Keys, std.sys.MemFs } {
+        std.sys.Fs.write("/a.yaml", std.bytes.of_str(API_ONE))?
+        std.sys.Fs.write("/b.yaml", std.bytes.of_str(API_TWO))?
+        let s = App.start("/box")
+        s.import_file("/a.yaml")
+        assert s.sharing is .None && s.saved.len() == 1
+        tell(mut s, .Open(0))
+        tell(mut s, .Url("{{baseUrl}}/x?mine=1"))
+        s.import_file("/b.yaml")
+        // What was typed is saved first, and nothing else has happened.
+        assert s.sharing is .Some(_) && s.saved.len() == 1 && std.sys.Fs.read_text("/box/Api/X.http")? == "GET {{baseUrl}}/x?mine=1\n\n"
+        tell(mut s, .CloseShare)
+        assert s.sharing is .None && s.saved.len() == 1
+        s.import_file("/b.yaml")
+        tell(mut s, .TakeUpdate)
+        assert s.sharing is .None && s.saved.len() == 2 && s.url == "{{baseUrl}}/x?mine=1" && s.headers.text == "# query: q="
+        assert s.reply.text == "Updated the Api folder: added 1 request, changed 1 request.\n"
+        assert std.sys.Fs.read_text("/box/Api/X.http")? == "GET {{baseUrl}}/x?mine=1\n# query: q=\n\n"
+        // What both changed is listed.
+        tell(mut s, .Open(0))
+        tell(mut s, .Url("{{baseUrl}}/x?mine=1&q=5"))
+        std.sys.Fs.write("/c.yaml", std.bytes.of_str(API_TWO.replace("in: query}", "in: query, example: 7}")))?
+        s.import_file("/c.yaml")
+        tell(mut s, .TakeUpdate)
+        assert s.reply.text == "Updated the Api folder.\n\nTo check:\n- Yours kept in X: query q\n"
+        // It can still go into a folder of its own.
+        s.import_file("/b.yaml")
+        tell(mut s, .TakeCopy)
+        assert s.sharing is .None && s.saved.len() == 4 && s.reply.text == "Imported 2 requests into the Api 2 folder.\n"
+        assert std.sys.Fs.exists("/box/Api 2/.openapi")?
+    }
+}
+
+priv const API_ONE: str = "openapi: 3.0.0\ninfo: {title: Api}\nservers: [{url: 'https://a.test'}]\npaths:\n  /x:\n    get: {summary: X}\n"
+priv const API_TWO: str = "openapi: 3.0.0\ninfo: {title: Api}\nservers: [{url: 'https://a.test'}]\npaths:\n  /x:\n    get: {summary: X, parameters: [{name: q, in: query}]}\n  /y:\n    get: {summary: Y}\n"

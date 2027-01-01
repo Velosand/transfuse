@@ -1,0 +1,483 @@
+/// Updates a folder from a newer OpenAPI file, and keeps what the user changed.
+/// The file `.openapi` in the folder has what the last one made. What is different from that now is the user's own.
+namespace transfuse
+
+pub const MADE_FILE: str = ".openapi"
+
+/// What an OpenAPI file made. The names of the requests start inside the folder.
+pub struct Made { title: str = "", list: Vec<Saved> = [], vars: Vec<Pair> = [] }
+
+@derive(Copy, Eq)
+pub enum Turn { Add, Change, Drop, Same }
+
+/// What happens to one request. `name` is where it is, `made` is what the new file makes and `was` what the last one made.
+pub struct Step { turn: Turn, name: str, request: Request = Request {}, made: Option<Saved> = .None, was: Option<Saved> = .None, about: str = "", kept: str = "" }
+
+/// What an update would do. `vars` are new or have another value. `known` says whether the folder has a `.openapi`.
+pub struct Plan { dir: str, steps: Vec<Step> = [], vars: Vec<Pair> = [], known: bool = false }
+
+pub fn made_of(got: Imported) -> Made {
+    let root = got.roots[got.roots.len() - 1].clone()
+    let out = Made { title: root.clone() }
+    for s in got.list { out.list.push(Saved { name: s.name[root.len() + 1..s.name.len()].clone(), request: Request.from_file(s.request.to_file()) }) }
+    for (_, vars) in got.vars { for v in vars { if !v.off { out.vars.push(v.clone()) } } }
+    out
+}
+
+pub fn keep_made(folder: str, dir: str, m: Made) -> bool needs { std.sys.Fs } {
+    let rows: Vec<str> = []
+    for s in m.list { rows.push("{\"name\": ${json_text(s.name)}, \"request\": ${json_text(s.request.to_file())}}") }
+    let text = "{\"title\": ${json_text(m.title)},\n\"variables\": ${json_text(pairs_text(m.vars))},\n\"requests\": [\n${std.text.join(rows, ",\n")}\n]}\n"
+    !((try replace_file(std.path.join(folder, "$dir/$MADE_FILE"), text)) is .Err(_))
+}
+
+pub fn made_in(folder: str, dir: str) -> Option<Made> needs { std.sys.Fs } {
+    let t = Tree.of(read_text(std.path.join(folder, "$dir/$MADE_FILE"))?)?
+    let out = Made { title: t.text_in(TREE_ROOT, "title"), vars: pairs_in(t.text_in(TREE_ROOT, "variables")) }
+    for one in t.kids(t.get(TREE_ROOT, "requests")?) { out.list.push(Saved { name: t.text_in(one, "name"), request: Request.from_file(t.text_in(one, "request")) }) }
+    .Some(out)
+}
+
+/// An address without its query.
+priv fn path_part(url: str) -> str { url[0..std.num.min(url.find("?") ?? url.len(), url.find("#") ?? url.len())].clone() }
+
+/// The method and the path, with `{}` for each name in it, because names can change.
+priv fn spot_of(r: Request) -> str {
+    let path = path_part(r.url)
+    let out = "${r.method} "
+    let at: u64 = 0
+    while at < path.len() {
+        let a = path.find_from("{{", at) ?? path.len()
+        let b = path.find_from("}}", a) ?? path.len()
+        if b == path.len() { break }
+        out.push(path[at..a])
+        out.push("{}")
+        at = b + 2
+    }
+    out.push(path[at..path.len()])
+    out
+}
+
+/// Whether `place` is the same one with values typed in, such as `/pets/7` for `/pets/{}`.
+priv fn spot_fits(pattern: str, place: str) -> bool {
+    let (a, b) = (pattern.split("/"), place.split("/"))
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if a[i] != b[i] && (a[i] != "{}" || b[i].is_empty()) { return false } }
+    true
+}
+
+/// The folder that an older version of the same API went into. With more than one, it is the one of the request `open`, or the last.
+pub fn home_of(folder: str, saved: Vec<Saved>, new: Made, open: str) -> Option<str> needs { std.sys.Fs } {
+    let places = Map.new<str, bool>()
+    for s in new.list { places.insert(spot_of(s.request), true) }
+    let dirs: Vec<str> = []
+    for s in saved { for d in folders_of(s.name) { if !dirs.contains(d) { dirs.push(d.clone()) } } }
+    let best: Option<str> = .None
+    for d in dirs {
+        let found = false
+        if made_in(folder, d) is .Some(m) {
+            let n: u64 = 0
+            for s in m.list { if places.contains(spot_of(s.request)) { n += 1 } }
+            found = same_name(m.title, new.title) || (n > 0 && n * 2 >= m.list.len())
+        } else {
+            // An older version of the app made it. A second one has a number after its name.
+            let name = split_name(d).1
+            let long = name.len() > new.title.len() && name.is_char_boundary(new.title.len())
+            let number: Option<u64> = if long { try std.num.parse_u64(name[new.title.len()..name.len()].trim()) } else { .None }
+            if same_name(name, new.title) || (number is .Some(_) && same_name(name[0..new.title.len()], new.title)) {
+                for s in saved { if s.name.starts_with("$d/") && places.contains(spot_of(s.request)) { found = true; break } }
+            }
+        }
+        if !found { continue }
+        if open.starts_with("$d/") { return .Some(d.clone()) }
+        best = .Some(d.clone())
+    }
+    best
+}
+
+/// What is different in a request: what is new, what changed, what is gone, and what stays the user's although the API changed it.
+priv struct Mix { new: Vec<str> = [], changed: Vec<str> = [], gone: Vec<str> = [], kept: Vec<str> = [] }
+
+/// The value to go on with: `b` is from the last file, `m` is the user's and `n` is from the new file.
+priv fn Mix.pick(mut x: Mix, what: str, b: Option<str>, m: Option<str>, n: Option<str>) -> Option<str> {
+    if m == n || b == n { return m.clone() }
+    if m is .None {
+        // The user took it out.
+        if b is .Some(_) { return .None }
+        x.new.push(what.clone())
+        return n.clone()
+    }
+    if b == m {
+        if n is .None { x.gone.push(what.clone()) } else { x.changed.push(what.clone()) }
+        return n.clone()
+    }
+    // Without the last file, nobody knows who changed it.
+    if b is .Some(_) { x.kept.push(what.clone()) }
+    m.clone()
+}
+
+/// A query parameter, a row of a form or a header. `key` is its name, and a number if the name is there again.
+priv struct Line { key: str, name: str, on: bool, text: str }
+
+priv fn line_at(list: Vec<Line>, key: str) -> Option<Line> {
+    for l in list { if l.key == key { return .Some(l.clone()) } }
+    .None
+}
+
+/// `key` is the name, or for a header its small letters.
+priv fn add_row(mut list: Vec<Line>, key: str, name: str, on: bool, text: str) {
+    let n: u64 = 0
+    while line_at(list, "$n $key") is .Some(_) { n += 1 }
+    list.push(Line { key: "$n $key", name: name.clone(), on, text: text.clone() })
+}
+
+priv fn table_lines(r: Request, table: Table) -> Vec<Line> {
+    let out: Vec<Line> = []
+    let (on, off) = r.pieces(table)
+    for p in on { let name = row_of(p, table).name; add_row(mut out, name, name, true, p) }
+    for p in off { let name = row_of(p, table).name; add_row(mut out, name, name, false, p) }
+    out
+}
+
+/// A header, also one that is off. The content type belongs to the body.
+priv fn header_line(line: str) -> Option<(str, bool, str)> {
+    for mark in [OFF_QUERY, QUERY_ORDER, OFF_FORM, "# @", "# |"] { if line.starts_with(mark) { return .None } }
+    let on = !line.starts_with("#")
+    let rest = if on { line.clone() } else { line[1..line.len()].trim().clone() }
+    let at = rest.find(":") ?? 0
+    if at == 0 || is_type_line(rest) { return .None }
+    .Some((rest[0..at].trim().clone(), on, rest[at + 1..rest.len()].trim().clone()))
+}
+
+priv fn header_lines(r: Request) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for line in r.headers.lines() { if header_line(line) is .Some((name, on, text)) { add_row(mut out, low(name), name, on, text) } }
+    out
+}
+
+priv fn Mix.rows(mut x: Mix, kind: str, b: Vec<Line>, m: Vec<Line>, n: Vec<Line>) -> Vec<Line> {
+    let out: Vec<Line> = []
+    for l in m {
+        let (was, now) = (line_at(b, l.key), line_at(n, l.key))
+        let what = "$kind ${l.name}"
+        let (told, kept) = (x.changed.len(), x.kept.len())
+        let old: Option<str> = if was is .Some(w) { .Some(w.text.clone()) } else { .None }
+        let new: Option<str> = if now is .Some(w) { .Some(w.text.clone()) } else { .None }
+        let text = x.pick(what, old, .Some(l.text.clone()), new)
+        // A name in brackets only asks for a value, and the user has one.
+        if new is .Some(t) && t.contains("{{") && x.kept.len() > kept { let _: Option<str> = try x.kept.pop() }
+        let .Some(text) = text else { continue }
+        let on = l.on
+        if was is .Some(w) && now is .Some(c) && w.on == l.on && c.on != l.on {
+            on = c.on
+            if x.changed.len() == told { x.changed.push(what) }
+        }
+        out.push(Line { on, text, ..l.clone() })
+    }
+    for l in n {
+        if line_at(m, l.key) is .Some(_) { continue }
+        // The user took it out, and the API still doesn't need it.
+        if line_at(b, l.key) is .Some(w) && (w.on || !l.on) { continue }
+        x.new.push("$kind ${l.name}")
+        out.push(l.clone())
+    }
+    out
+}
+
+priv fn Mix.size(x: Mix) -> u64 { x.new.len() + x.changed.len() + x.gone.len() }
+
+priv fn Mix.table(mut x: Mix, kind: str, table: Table, b: Vec<Line>, mut r: Request, n: Request) {
+    let before = x.size()
+    let all = x.rows(kind, b, table_lines(r, table), table_lines(n, table))
+    if x.size() == before { return }
+    let on: Vec<str> = []
+    let off: Vec<str> = []
+    for l in all { if l.on { on.push(l.text.clone()) } else { off.push(l.text.clone()) } }
+    r = r.with_pieces(table, on, off)
+}
+
+priv fn Mix.headers(mut x: Mix, b: Vec<Line>, mut r: Request, n: Request) {
+    let before = x.size()
+    let mine = header_lines(r)
+    let all = x.rows("header", b, mine, header_lines(n))
+    if x.size() == before { return }
+    let out: Vec<str> = []
+    let seen: Vec<Line> = []
+    for line in r.headers.lines() {
+        let .Some((name, on, text)) = header_line(line) else { out.push(line.clone()); continue }
+        add_row(mut seen, low(name), name, on, text)
+        if line_at(all, seen[seen.len() - 1].key) is .Some(l) { out.push(if l.on == on && l.text == text { line.clone() } else { "${if l.on { "" } else { "# " }}$name: ${l.text}" }) }
+    }
+    // The name the way the API writes it.
+    let again: Vec<Line> = []
+    for line in n.headers.lines() {
+        let .Some((name, on, text)) = header_line(line) else { continue }
+        add_row(mut again, low(name), name, on, text)
+        let key = again[again.len() - 1].key.clone()
+        if line_at(mine, key) is .None && line_at(all, key) is .Some(_) { out.push("${if on { "" } else { "# " }}$name: $text") }
+    }
+    r.headers = std.text.join(out, "\n")
+}
+
+priv fn pretty(text: str) -> str { std.json.format_pretty(text) catch { _ => text.clone() } }
+
+priv fn flat(t: Tree, n: Option<u64>) -> Option<str> { if n is .Some(i) { .Some(pretty(t.json(i))) } else { .None } }
+
+/// Goes through the fields of a JSON body, so a new one gets in between the values of the user.
+priv fn Mix.join(mut x: Mix, path: str, b: Tree, bi: Option<u64>, m: Tree, mi: Option<u64>, n: Tree, ni: Option<u64>) -> Option<str> {
+    if mi is .Some(a) && ni is .Some(c) {
+        if m.is_object(a) && n.is_object(c) {
+            let was: Option<u64> = if bi is .Some(i) && b.is_object(i) { .Some(i) } else { .None }
+            let parts: Vec<str> = []
+            for k in m.kids(a) {
+                let name = m.name(k)
+                let old: Option<u64> = if was is .Some(w) { b.get(w, name) } else { .None }
+                if x.join(if path.is_empty() { name.clone() } else { "$path.$name" }, b, old, m, .Some(k), n, n.get(c, name)) is .Some(text) { parts.push("${json_text(name)}:$text") }
+            }
+            for k in n.kids(c) {
+                let name = n.name(k)
+                if m.get(a, name) is .Some(_) || (was is .Some(w) && b.get(w, name) is .Some(_)) { continue }
+                x.new.push("body ${if path.is_empty() { "" } else { "$path." }}$name")
+                parts.push("${json_text(name)}:${n.json(k)}")
+            }
+            return .Some("{${std.text.join(parts, ",")}}")
+        }
+        // A list with one item shows what its items look like.
+        if m.is_list(a) && n.is_list(c) && m.kids(a).len() == 1 && n.kids(c).len() == 1 {
+            let old: Option<u64> = if bi is .Some(i) && b.is_list(i) && b.kids(i).len() == 1 { .Some(b.kids(i)[0]) } else { .None }
+            if old is .Some(_) || bi is .None { if x.join("$path[]", b, old, m, .Some(m.kids(a)[0]), n, .Some(n.kids(c)[0])) is .Some(text) { return .Some("[$text]") } }
+        }
+    }
+    x.pick(if path.is_empty() { "body" } else { "body $path" }, flat(b, bi), flat(m, mi), flat(n, ni))
+}
+
+priv fn some_text(text: str) -> Option<str> { if text.is_empty() { .None } else { .Some(text.clone()) } }
+
+priv fn same_body(a: Request, b: Request) -> bool { a.body == b.body && type_in(a.headers) == type_in(b.headers) && a.pieces(.Form).1 == b.pieces(.Form).1 }
+
+priv fn Mix.body(mut x: Mix, b: Option<Request>, mut r: Request, n: Request) {
+    let old = b ?? Request {}
+    let shape = r.shape()
+    if same_body(r, n) || (b is .Some(_) && same_body(old, n)) { return }
+    if shape != n.shape() {
+        if !same_body(r, old) { if b is .Some(_) { x.kept.push("body") }; return }
+        if r.body.is_empty() { x.new.push("body") } else { x.changed.push("body") }
+        if shape is .Form { r = r.with_pieces(.Form, [], []) }
+        r.headers = with_type(r.headers, type_in(n.headers))
+        r.body = n.body.clone()
+        if n.shape() is .Form { let (on, off) = n.pieces(.Form); r = r.with_pieces(.Form, on, off) }
+        return
+    }
+    r.headers = with_type(r.headers, x.pick("header Content-Type", some_text(type_in(old.headers)), some_text(type_in(r.headers)), some_text(type_in(n.headers))) ?? "")
+    if shape is .Form || shape is .Parts {
+        let table: Table = if shape is .Form { .Form } else { .Parts }
+        x.table("form", table, if old.shape() == shape { table_lines(old, table) } else { [] }, mut r, n)
+        return
+    }
+    if Tree.of(r.body) is .Some(mine) && Tree.of(n.body) is .Some(new) {
+        let before = x.size()
+        let was = Tree.of(old.body)
+        let at: Option<u64> = if was is .Some(_) { .Some(TREE_ROOT) } else { .None }
+        let text = x.join("", was ?? Tree {}, at, mine, .Some(TREE_ROOT), new, .Some(TREE_ROOT))
+        // The fields come in the order of the API, unless the user has a body of their own.
+        if x.size() > before { r.body = if same_body(r, old) { n.body.clone() } else { pretty(text ?? "") } }
+        return
+    }
+    r.body = x.pick("body", some_text(old.body), some_text(r.body), some_text(n.body)) ?? ""
+}
+
+/// The request of the user with what is new in the API. `b` is what the last file made, if that is known.
+priv fn mixed(b: Option<Request>, m: Request, n: Request) -> (Request, Mix) {
+    let x = Mix {}
+    let r = m.clone()
+    let old = b ?? Request {}
+    let known = b is .Some(_)
+    r.method = x.pick("method", if known { .Some(old.method.clone()) } else { .None }, .Some(m.method.clone()), .Some(n.method.clone())) ?? "GET"
+    let mine = path_part(m.url)
+    // Another name in the path is no reason to lose the value that the old one has.
+    if !(known && spot_of(Request { method: "", ..old.clone() }) == spot_of(Request { method: "", ..n.clone() })) {
+        r.url = "${x.pick("address", if known { .Some(path_part(old.url)) } else { .None }, .Some(mine.clone()), .Some(path_part(n.url))) ?? ""}${m.url[mine.len()..m.url.len()]}"
+    }
+    x.table("query", .Query, if known { table_lines(old, .Query) } else { [] }, mut r, n)
+    x.headers(if known { header_lines(old) } else { [] }, mut r, n)
+    x.body(b, mut r, n)
+    if m.example != n.example && m.example == old.example {
+        if m.example is .None { x.new.push("example reply") } else { x.changed.push("example reply") }
+        r.example = n.example.clone()
+    }
+    (r, x)
+}
+
+/// The first few of a list, and how many more there are.
+pub fn few(list: Vec<str>, most: u64) -> str {
+    let some = std.text.join(list.slice(0, std.num.min(list.len(), most)), ", ")
+    if list.len() > most { "$some and ${list.len() - most} more" } else { some }
+}
+
+priv fn Mix.about(x: Mix) -> str {
+    let out: Vec<str> = []
+    for (word, list) in [("new", x.new.clone()), ("changed", x.changed.clone()), ("gone", x.gone.clone())] { if !list.is_empty() { out.push("$word: ${few(list, 6)}") } }
+    std.text.join(out, "; ")
+}
+
+/// What updating the folder `dir` would do. Nothing is written.
+pub fn plan_of(folder: str, dir: str, saved: Vec<Saved>, new: Made) -> Plan needs { std.sys.Fs } {
+    let old = made_in(folder, dir)
+    let out = Plan { dir: dir.clone(), known: old is .Some(_) }
+    let old = old ?? Made {}
+    let mine: Vec<Saved> = []
+    let mine_at: Vec<str> = []
+    for s in saved { if s.name.starts_with("$dir/") { mine.push(s.clone()); mine_at.push(spot_of(s.request)) } }
+
+    // Which of the old operations each new one was. One with another path can still have its name.
+    let (old_at, new_at): (Vec<str>, Vec<str>) = ([], [])
+    for s in old.list { old_at.push(spot_of(s.request)) }
+    for s in new.list { new_at.push(spot_of(s.request)) }
+    let ops: Vec<(Option<u64>, Option<u64>)> = []
+    let used: Vec<bool> = []
+    for _ in old.list { used.push(false) }
+    for i in 0..new.list.len() { ops.push((.Some(i), .None)) }
+    for pass in 0..2u64 { for i in 0..new.list.len() {
+        if ops[i].1 is .Some(_) { continue }
+        for k in 0..old.list.len() {
+            if used[k] || !(if pass == 0 { old_at[k] == new_at[i] } else { old.list[k].name == new.list[i].name }) { continue }
+            used[k] = true
+            ops[i] = (.Some(i), .Some(k))
+            break
+        }
+    } }
+    for k in 0..old.list.len() { if !used[k] { ops.push((.None, .Some(k))) } }
+
+    // Which request of the user each one is, from the surest sign to the weakest.
+    let at: Vec<Option<u64>> = []
+    for _ in ops { at.push(.None) }
+    let taken: Vec<bool> = []
+    for _ in mine { taken.push(false) }
+    for pass in 0..4u64 { for i in 0..ops.len() {
+        if at[i] is .Some(_) { continue }
+        let (names, places): (Vec<str>, Vec<str>) = ([], [])
+        if ops[i].1 is .Some(k) { names.push("$dir/${old.list[k].name}"); places.push(old_at[k].clone()) }
+        if ops[i].0 is .Some(k) { if pass < 3 { names.push("$dir/${new.list[k].name}") }; places.push(new_at[k].clone()) }
+        for j in 0..mine.len() {
+            if taken[j] { continue }
+            let named = names.contains(mine[j].name)
+            let placed = places.contains(mine_at[j])
+            let fit = false
+            if pass == 2 { for p in places { if spot_fits(p, mine_at[j]) { fit = true } } }
+            if !(match pass { 0 => named && placed, 1 => placed, 2 => fit, _ => named }) { continue }
+            taken[j] = true
+            at[i] = .Some(j)
+            break
+        }
+    } }
+
+    let list = saved.clone()
+    for i in 0..ops.len() {
+        let was: Option<Saved> = if ops[i].1 is .Some(k) { .Some(old.list[k].clone()) } else { .None }
+        let base: Option<Request> = if was is .Some(w) { .Some(w.request.clone()) } else { .None }
+        let .Some(k) = ops[i].0 else {
+            if at[i] is .Some(j) { out.steps.push(Step { turn: .Drop, name: mine[j].name.clone(), was: was.clone(), about: if mine[j].request.same(base ?? Request {}) { "" } else { "you changed this one" } }) }
+            continue
+        }
+        let made = new.list[k].clone()
+        if at[i] is .Some(j) {
+            let (r, x) = mixed(base, mine[j].request, made.request)
+            out.steps.push(Step { turn: if x.size() > 0 { .Change } else { .Same }, name: mine[j].name.clone(), request: r, made: .Some(made), was, about: x.about(), kept: few(x.kept, 6) })
+        } else if was is .Some(_) {
+            // The user deleted it, so it stays away.
+            out.steps.push(Step { turn: .Same, name: "", made: .Some(made), was })
+        } else {
+            let name = free_name(list, "$dir/${made.name}", .None)
+            list.push(Saved { name: name.clone(), request: made.request.clone() })
+            out.steps.push(Step { turn: .Add, name, request: made.request.clone(), made: .Some(made) })
+        }
+    }
+
+    let path = std.path.join(folder, "$dir/$SHARED.env")
+    let have = pairs_in(read_text(path) ?? "")
+    let hidden = pairs_in(read_text(private_for(path)) ?? "")
+    // Only the names that a request or another value needs.
+    let text = ""
+    for s in out.steps { text.push("${s.request.url}\n${s.request.headers}\n${s.request.body}\n") }
+    for v in new.vars { text.push("${v.value}\n") }
+    for v in new.vars {
+        if !text.contains("{{${v.name}}}") { continue }
+        let was = pair_value(old.vars, v.name)
+        let secret = pair_value(hidden, v.name)
+        let now = pair_value(have, v.name)
+        if now is .None && secret is .None { if was is .None { out.vars.push(v.clone()) } }
+        else if was is .Some(w) && w != v.value && now == .Some(w) && (secret ?? "").is_empty() { out.vars.push(v.clone()) }
+    }
+    out
+}
+
+priv fn pair_value(list: Vec<Pair>, name: str) -> Option<str> {
+    for p in list { if p.name == name { return .Some(p.value.clone()) } }
+    .None
+}
+
+pub fn Plan.all(p: Plan, turn: Turn) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for s in p.steps { if s.turn == turn { out.push(s.clone()) } }
+    out
+}
+
+/// The name of a request in the folder.
+pub fn Plan.short(p: Plan, name: str) -> str { name[std.num.min(p.dir.len() + 1, name.len())..name.len()].clone() }
+
+/// Which box decides about a step.
+pub fn Turn.box_of(t: Turn) -> u64 { match t { .Add => 0, .Change => 1, _ => 2 } }
+
+pub fn some_requests(n: u64) -> str { if n == 1 { "1 request" } else { "$n requests" } }
+
+/// Does what is ticked in `with`: to add, to change and to remove requests. Says what was done, and what couldn't be.
+pub fn renew(folder: str, p: Plan, new: Made, with: Vec<bool>) -> (str, Vec<str>) needs { std.sys.Fs } {
+    let counts: Vec<u64> = [0, 0, 0]
+    let failed: Vec<str> = []
+    let made = Made { title: new.title.clone(), vars: new.vars.clone() }
+    for s in p.steps {
+        let done = true
+        if !(s.turn is .Same) {
+            let i = s.turn.box_of()
+            done = with[i]
+            if done {
+                let there = std.sys.Fs.exists(path_of(folder, s.name)) catch { _ => true }
+                done = match s.turn {
+                    // A file that the app couldn't read isn't written over.
+                    .Add => !there && !((try save_new(folder, s.name, s.request)) is .Err(_))
+                    .Change => !((try save(folder, s.name, s.request)) is .Err(_))
+                    _ => !((try std.sys.Fs.remove(path_of(folder, s.name))) is .Err(_))
+                }
+                if done { counts[i] += 1 } else { failed.push("${s.name} couldn't be ${match s.turn { .Add => "added", .Change => "changed", _ => "removed" }}") }
+                if done && s.turn is .Drop { drop_empty(folder, split_name(s.name).0) }
+            }
+        }
+        // What wasn't done comes up again next time.
+        if (if done { s.made } else { s.was }) is .Some(m) { made.list.push(m.clone()) }
+    }
+    if !p.vars.is_empty() && !renew_vars(folder, p) { failed.push("${p.dir}: its variables couldn't be saved"); made.vars = (made_in(folder, p.dir) ?? Made {}).vars.clone() }
+    if !keep_made(folder, p.dir, made) { failed.push("${p.dir}/$MADE_FILE couldn't be saved, so the next update can't tell what you changed") }
+    let did: Vec<str> = []
+    if counts[0] > 0 { did.push("added ${some_requests(counts[0])}") }
+    if counts[1] > 0 { did.push("changed ${some_requests(counts[1])}") }
+    if counts[2] > 0 { did.push("removed ${some_requests(counts[2])}") }
+    (if did.is_empty() { "Updated the ${p.dir} folder." } else { "Updated the ${p.dir} folder: ${std.text.join(did, ", ")}." }, failed)
+}
+
+/// Puts new values in the place of old ones, and new names at the end.
+priv fn renew_vars(folder: str, p: Plan) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(folder, "${p.dir}/$SHARED.env")
+    let old = read_text(path)
+    if old is .None && (std.sys.Fs.exists(path) catch { _ => true }) { return false }
+    let text = old ?? ""
+    let out: Vec<str> = []
+    let done: Vec<str> = []
+    for line in text.lines() {
+        let have = pairs_in(line)
+        let new: Option<str> = if have.is_empty() { .None } else { pair_value(p.vars, have[0].name) }
+        if new is .Some(v) { done.push(have[0].name.clone()); out.push("${have[0].name}=$v") } else { out.push(line.clone()) }
+    }
+    let more: Vec<Pair> = []
+    for v in p.vars { if !done.contains(v.name) { more.push(v.clone()) } }
+    !((try replace_file(path, "${whole_lines(std.text.join(out, "\n"))}${pairs_text(more)}")) is .Err(_))
+}

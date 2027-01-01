@@ -1661,3 +1661,43 @@ test "a line asks which version to keep when another program changed the file" {
         }
     }
 }
+
+test "the page about an update shows what it does, and only does what is ticked" {
+    provide { transfuse.Keys, std.sys.MemFs } {
+        let head = "openapi: 3.0.0\ninfo: {title: Api}\nservers: [{url: 'https://a.test'}]\npaths:\n"
+        transfuse.replace_file("/a.yaml", "$head  /x:\n    get: {summary: X}\n")?
+        transfuse.replace_file("/b.yaml", "$head  /y:\n    get: {summary: Y, parameters: [{name: q, in: query, required: true}]}\n")?
+        let r = rig()
+        r.s.import_file("/a.yaml")
+        r.s.import_file("/a.yaml")
+        let top = pop_id("renewal").child("head")
+        let all = pop_id("renewal").child("all")
+        // The same file again has nothing to do.
+        assert r.has(top.child("copy")) && !r.has(top.child("update")) && !r.has(all.index(0))
+        r.does(.Key { key: .Escape })
+        assert !r.has(top)
+        r.s.import_file("/b.yaml")
+        assert r.has(top.child("update")) && r.has(all.index(0).child("step0")) && !r.has(all.index(1)) && r.has(all.index(2).child("step0")) && r.has(all.child("vars"))
+        tell(mut r.s, .CloseShare)
+        // Only something that both changed.
+        transfuse.save("/box", "Api/X", transfuse.Request { url: "{{baseUrl}}/x", headers: "# query: q=5" })?
+        transfuse.replace_file("/c.yaml", "$head  /x:\n    get: {summary: X, parameters: [{name: q, in: query, example: 1}]}\n")?
+        transfuse.replace_file("/d.yaml", "$head  /x:\n    get: {summary: X, parameters: [{name: q, in: query, example: 2}]}\n")?
+        r.s.import_file("/c.yaml")
+        tell(mut r.s, .TakeUpdate)
+        r.s.import_file("/d.yaml")
+        assert r.has(top.child("update")) && r.has(all.child("kept")) && !r.has(all.index(1))
+        r.does(.Activate { id: top.child("update") })
+        r.s.import_file("/d.yaml")
+        assert !r.has(top.child("update")) && !r.has(all.child("kept"))
+        tell(mut r.s, .CloseShare)
+        r.s.import_file("/b.yaml")
+        // A click outside doesn't lose it.
+        r.click(20.0, 400.0)
+        assert r.has(top)
+        if r.w.rect_of(all.index(2).child("tick")) is .Some(b) { r.click(b.x + 8.0, b.y + b.h / 2.0) }
+        r.does(.Activate { id: top.child("update") })
+        assert !r.has(top) && r.s.saved.len() == 1 && r.s.saved[0].name == "Api/Y"
+        assert r.s.reply.text == "Updated the Api folder: added 1 request, removed 1 request.\n\nTo check:\n- Fill in under Variables, in the Api folder: q\n"
+    }
+}
