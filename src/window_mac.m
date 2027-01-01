@@ -1,5 +1,6 @@
 // What Blood's ui package doesn't do for a Mac window. See src/window.blood.
 #import <AppKit/AppKit.h>
+#import <QuartzCore/CAMetalLayer.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #import <compression.h>
@@ -161,10 +162,17 @@ static void enable_drop(void) {
     drag_ready = true;
 }
 
+// Each buffer has all the pixels of the window, and macOS keeps the third one once it was needed. Blood asks for three.
+static void two_buffers(NSView *v) {
+    if ([v.layer isKindOfClass:CAMetalLayer.class]) ((CAMetalLayer *)v.layer).maximumDrawableCount = 2;
+    for (NSView *inner in v.subviews) two_buffers(inner);
+}
+
 // Puts Settings at the top of the app's menu, and looks for double-clicks and for a change to light or dark.
 void transfuse_window_start(void) {
     static TransfuseMenu *target;
     enable_drop();
+    two_buffers(window().contentView);
     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (target || !menu) return;
     target = [TransfuseMenu new];
