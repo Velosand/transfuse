@@ -363,6 +363,12 @@ priv fn Code.start(c: Code, row: u64) -> u64 { if c.flat() { c.starts[row] } els
 /// Whether a row goes on in the next one.
 fn Code.goes_on(c: Code, row: u64) -> bool { c.wrap > 0 && row + 1 < c.rows.len() && c.text.byte(c.rows[row + 1] - 1) != 10 }
 
+/// A wrapped line keeps the colour of the change it belongs to.
+pub fn Code.diff_mark(c: Code, row: u64) -> u8 {
+    if c.lang != "json-diff" || c.text.is_empty() { return 0 }
+    c.text.byte(c.line_of(c.start(row)).0)
+}
+
 /// The number of the line that starts with this row, from 0.
 pub fn Code.number(c: Code, row: u64) -> Option<u64> {
     if c.flat() { return .Some(row) }
@@ -742,6 +748,13 @@ priv fn Code.color_line(c: Code, a: u64, b: u64, mut out: Vec<syntax.Span>) {
     let n = b - a
     if n > COLOR_MAX || c.lang.is_empty() {
         out.push(syntax.Span { start: 0, end: n, tone: .Plain })
+    } else if c.lang == "json-diff" && n >= 2 {
+        let mark = c.text.byte(a)
+        out.push(syntax.Span { start: 0, end: 2, tone: if mark == 45 { .Deletion } else if mark == 43 { .StringLit } else { .Plain } })
+        let lexer = syntax.start("json")
+        let rest: Vec<syntax.Span> = []
+        syntax.lex_line(mut lexer, c.text[a + 2..b], mut rest)
+        for sp in rest { out.push(syntax.Span { start: 2 + sp.start, end: 2 + sp.end, tone: sp.tone }) }
     } else if c.lang == "headers" || c.lang == "vars" {
         let colon = std.num.min(c.text[a..b].find(if c.lang == "vars" { "=" } else { ":" }) ?? n, n)
         out.push(syntax.Span { start: 0, end: colon, tone: .Property })

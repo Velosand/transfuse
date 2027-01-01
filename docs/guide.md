@@ -345,6 +345,18 @@ When you open another request and come back, the last reply is still there, with
 - If you changed the request or the environment since, the app says so above the reply.
 - Replies are only kept in memory, up to 8 MB in all. The oldest go first, and all of them are gone when you close the app. Errors, messages of WebSockets and the replies of a folder run aren't kept.
 
+## Compare two replies
+
+Click **Pin reply** under the reply to an HTTP request. Change a parameter if you like, then click **Send** again. The pin stays for as many tries as you like, even if a request fails to connect.
+
+For two JSON objects or lists up to 64 KB, **Diff** shows the changes right in the reply. A red line with a minus comes from the pinned reply. A green line with a plus comes from the latest one. A changed value has both lines. The app matches fields by name and list items by position. The order of fields and spaces between them don't count. Writing a number differently does.
+
+Click **Pinned** or **Latest** to read either body on its own. Find and Copy work on the view you're reading. Latest keeps your choice of format and Filter. With a filter, the latest reply stays on show until you choose Diff or Pinned, which show unfiltered values.
+
+For other replies, including broken JSON and documents too large or deep to lay out together, the app compares the first 64 KB as they came. If only that part matches, it says so. The pin keeps at most those 64 KB.
+
+Click **Clear pin** when you're done. Opening another request, switching environments or closing the app also clears it. The pin counts towards the 8 MB kept in memory.
+
 ## Look at a reply in another way
 
 Under a reply, choose how to show it. The request isn't sent again.

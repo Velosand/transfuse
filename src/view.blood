@@ -290,7 +290,8 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                         outcome(s, mut v, main_w - half - 1.0)
                     }
                     // What was wrong with the reply, above it.
-                    let idle = s.run.dir.is_empty() && !s.sending && !s.imported
+                    let calm = s.run.dir.is_empty() && !s.imported
+                    let idle = calm && !s.sending && s.latest_details()
                     let miss = if idle { s.carry.miss.clone() } else { [] }
                     let good = if idle { s.carry.passed() } else { "" }
                     let ink = if good.is_empty() { p.red } else { p.green }
@@ -298,12 +299,11 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                     // The Checks tab has all of them.
                     if miss.len() > 5 { let more = miss.len() - 4; miss = miss.slice(0, 4); miss.push("And $more more") }
                     for i in 0..miss.len() { v.text_box("miss$i", miss[i], .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
-                    let calm = s.run.dir.is_empty() && !s.imported
                     let warn: Vec<str> = []
                     if calm && !s.on_socket() && !s.on_rpc() && transfuse.has_note(s.headers.text, transfuse.INSECURE) { warn.push("Certificates aren't checked for this request.") }
-                    if calm && !s.sending && s.result is .Some(r) && !r.loose.is_empty() { warn.push("{{${r.loose}}} in the body has no value, so it was sent as it is.") }
+                    if idle && s.result is .Some(r) && !r.loose.is_empty() { warn.push("{{${r.loose}}} in the body has no value, so it was sent as it is.") }
                     for i in 0..warn.len() { v.text_box("warn$i", warn[i], .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.amber)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
-                    let parts = if s.times && calm && !s.sending && s.result is .Some(r) { transfuse.time_parts(r.times, r.micros) } else { "" }
+                    let parts = if s.times && idle && s.result is .Some(r) { transfuse.time_parts(r.times, r.micros) } else { "" }
                     if !parts.is_empty() { v.text_box("times", parts, .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } })) }
                     let tall = tall - seek_bar(s, mut v, .Reply, main_w - half - 1.0)
                     answer(s, mut v, main_w - half - 1.0, tall - (miss.len() + warn.len() + if parts.is_empty() { 0 } else { 1 }).to_f32() * HINT_H)
@@ -1186,6 +1186,15 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
         return
     }
     let .Some(r) = s.result else { return }
+    if !s.latest_details() {
+        if s.displayed() is .Diff && w >= 440.0 && s.pin is .Some(pin) {
+            for (key, value, ink) in [("old", "−${pin.removed}", p.red), ("new", "+${pin.added}", p.green)] {
+                v.text(key, value, v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_SEMIBOLD) }))
+            }
+        }
+        if w >= 314.0 { ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply) }
+        return
+    }
     if r.status == 0 { return }
     let ink = if r.status < 300 { p.green } else if r.status < 400 { p.blue } else if r.status < 500 { p.amber } else { p.red }
     let code = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) })
@@ -1234,6 +1243,13 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         let style = v.style(ui.Style { color: .Some(rgb(p.amber)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 5.0) })
         v.text_box("previous", "Request changed. Send again to refresh.", .Fill, .Fixed(notice), style)
     }
+    let foot: f32 = if s.displayed() is .Reply && s.has_looks() { LOOKS_H } else { 0.0 }
+    let comparison = if s.shown() is .Reply && s.pin is .Some(pin) { compare_replies(s, mut v, pin, r, w) } else { 0.0 }
+    if s.displayed() is .Pinned || s.displayed() is .Diff {
+        let which = s.displayed()
+        pane(p, mut v, if which is .Diff { "diff" } else { "pinned" }, s.code(which), which, w, std.num.max(0.0, h - notice - comparison), s.mono())
+        return
+    }
     if r.status == 0 && !(s.shown() is .Sent) {
         v.text("error", r.error, v.style(ui.Style { color: .Some(rgb(p.red)), ..quiet }))
         let why = transfuse.low(r.error)
@@ -1242,8 +1258,15 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         return
     }
-    let foot: f32 = if s.shown() is .Reply && s.has_looks() { LOOKS_H } else { 0.0 }
-    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, h - notice - foot, s.mono())
+    let pin = s.can_pin()
+    let separate = pin && (foot == 0.0 || w < 410.0)
+    let room = h - notice - foot - comparison - if separate { LOOKS_H } else { 0.0 }
+    pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, std.num.max(room, 0.0), s.mono())
+    if separate {
+        v.row("pin", ui.Box { h: .Fixed(LOOKS_H), align: .Center }) { mut v =>
+            ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply)
+        }
+    }
     if foot == 0.0 { return }
     v.row("looks", ui.Box { h: .Fixed(foot), gap: 4.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(10.0, 0.0) }) }) { mut v =>
         for (label, look) in [("Formatted", transfuse.Look.Formatted), ("Raw", transfuse.Look.Raw), ("Hex", transfuse.Look.Hex), ("Base64", transfuse.Look.Base64)] {
@@ -1256,8 +1279,52 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
         }
         if !s.looks().of_bytes() && (s.reply.lang == "json" || !s.filter.is_empty()) {
             v.field("filter", "Filter: items[0].name", s.filter, ui.FieldSpec { h: .Fixed(24.0), ..small_field(p, mut v, s.filter.is_empty()) }, { move t => Msg.Filter(move t) })
-        }
+        } else { v.space() }
+        if pin && !separate { ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply) }
     }
+}
+
+/// Changing the view never replaces the latest reply or its display settings.
+priv fn compare_replies(s: App, mut v: ui.View<Msg>, pin: Pin, r: Result, w: f32) -> f32 {
+    let p = s.paint()
+    let diff = !s.diff.text.is_empty()
+    let tight = w < 400.0
+    let wide = w >= 480.0
+    let bar = v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(if tight { 6.0 } else { 10.0 }, 0.0) })
+    v.row("comparison", ui.Box { h: .Fixed(38.0), align: .Center, gap: 4.0, style: bar }) { mut v =>
+        for (key, which, status, time) in [("Pinned", Which.Pinned, pin.status, pin.micros), ("Latest", Which.Reply, r.status, r.micros), ("Diff", Which.Diff, 0, 0)] {
+            if which is .Diff && !diff { continue }
+            let on = s.viewing == which
+            let label = if which is .Diff || tight { key.clone() } else if status == 0 { "Latest error" }
+                else { "$key  $status${if wide { " · ${transfuse.time_text(time)}" } else { "" }}" }
+            let look = v.style(ui.Style {
+                color: .Some(rgb(if on { p.ink } else { p.name })), bg: .Some(rgb(if on { p.back } else { p.panel }))
+                border: .Some(rgb(if on { p.lit } else { p.panel })), border_w: 1.0, radius: 5.0, hover_bg: .Some(rgb(p.edge))
+                font: ui.Font.sized(12.0, if on { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }), pad: ui.Insets.xy(if tight { 6.0 } else { 10.0 }, 5.0)
+            })
+            v.button_styled(key, label, look, .Compare(which))
+            v.describe(if on { ui.SELECTABLE | ui.SELECTED } else { ui.SELECTABLE }, label)
+        }
+        v.space()
+        ui.kit.button(mut v, "clear", if tight { "Unpin" } else { "Clear pin" }, ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .ClearPin)
+    }
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.name)), font: ui.Font.sized(12.0, ui.FACE_MEDIUM), pad: ui.Insets.xy(12.0, 3.0) })
+    let height: f32 = if wide { 38.0 } else { 38.0 + HINT_H }
+    if !wide {
+        let latest = if r.status == 0 { "No reply" } else { "${r.status} · ${transfuse.time_text(r.micros)}" }
+        v.text_box("comparison-times", "${pin.status} · ${transfuse.time_text(pin.micros)}    →    $latest", .Fill, .Fixed(HINT_H), quiet)
+    }
+    if s.viewing is .Diff && pin.removed + pin.added > 0 { return height }
+    let note = if s.viewing is .Pinned {
+        if pin.size > pin.body.len() { "First 64 KB of ${transfuse.size_text(pin.size)}" } else if pin.size == 0 { "No body" } else { "" }
+    } else if pin.summary.is_empty() { "Send again to compare" } else if diff && s.viewing is .Reply { "" } else { pin.summary.clone() }
+    if note.is_empty() { return height }
+    v.text_box("change", note, .Fill, .Fixed(HINT_H), quiet)
+    if pin.before.is_empty() || !(s.viewing is .Reply) || !s.filter.trim().is_empty() { return height + HINT_H }
+    for (key, part, ink) in [("old", "−  ${pin.before}", p.red), ("new", "+  ${pin.after}", p.green)] {
+        v.text_box(key, part, .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_MONO), pad: ui.Insets.xy(12.0, 3.0) }))
+    }
+    height + 3.0 * HINT_H
 }
 
 /// The height of the row under a reply, which says how it is shown.
@@ -1788,6 +1855,12 @@ priv fn row(p: Paint, mut v: ui.View<Msg>, c: transfuse.Code, i: u64, skip: u64,
     let (a, b) = c.line(i)
     let (from_, to) = c.selection()
     v.stack_ix(i, ui.Box { h: .Fixed(lh) }) { mut v =>
+        let mark = c.diff_mark(i)
+        if mark == 43 || mark == 45 {
+            let ink = if mark == 43 { p.green } else { p.red }
+            v.rect("change", ui.Box { w: .Fill, h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(mixed(p.back, ink, 0.14))) }) })
+            v.rect("edge", ui.Box { w: .Fixed(3.0), h: .Fill, style: v.style(ui.Style { bg: .Some(rgb(ink)) }) })
+        }
         // The hits of a search. The selected one is marked like any selection.
         let n = c.sought.len()
         let k = c.hit_from(if a > n { a - n } else { 0 })

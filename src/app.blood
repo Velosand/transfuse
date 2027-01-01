@@ -2,7 +2,7 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Sent, Rows, Graph, GraphVars, Checks, Before, After, Example, Mock }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, Pinned, Diff, ReplyHead, Sent, Rows, Graph, GraphVars, Checks, Before, After, Example, Mock }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
@@ -234,6 +234,9 @@ pub enum Msg {
     /// Copies every row of the table on show.
     CopyRows
     SaveReply
+    PinReply
+    Compare(Which)
+    ClearPin
     Look(transfuse.Look)
     /// Opens the search in a text, with what is selected. Then what is typed there, the next hit or the one before, and the end of it.
     LookIn
@@ -384,6 +387,10 @@ pub struct App {
     replies: u64 = 0
     /// The replies of the requests that were open before, the newest last. They are only kept in memory.
     shelf: Vec<Shelved> = []
+    pin: Option<Pin> = .None
+    viewing: Which = .Reply
+    diff: transfuse.Code = transfuse.Code { editable: false }
+    pinned: transfuse.Code = transfuse.Code { editable: false }
     /// The stream that is coming in, and whether the user wants no more of it.
     live: Option<transfuse.Events> = .None
     cut: bool = false
@@ -594,8 +601,8 @@ priv fn App.show_example(mut s: App, e: Option<transfuse.Example>) {
 /// The text that a half of the window shows, if it is one: `Body` for the request and `Reply` for the reply.
 pub fn App.text_of(s: App, side: Which) -> Option<Which> {
     if side is .Reply {
-        let there = s.run.dir.is_empty() && (s.shown() is .Example || s.live is .Some(_) || s.imported || (!s.sending && s.result is .Some(r) && (r.status > 0 || s.shown() is .Sent)))
-        return if there { .Some(s.shown()) } else { .None }
+        let there = s.run.dir.is_empty() && (s.shown() is .Example || s.live is .Some(_) || s.imported || (!s.sending && s.result is .Some(r) && (r.status > 0 || s.shown() is .Sent || s.displayed() is .Pinned)))
+        return if there { .Some(s.displayed()) } else { .None }
     }
     match s.ask {
         .Headers | .Vars | .Before | .After => .Some(s.ask)
@@ -620,6 +627,8 @@ priv fn App.jump(mut s: App, back: bool, stay: bool) {
         .Some(.Graph) => s.query.jump(back, stay)
         .Some(.GraphVars) => s.query_vars.jump(back, stay)
         .Some(.Reply) => s.reply.jump(back, stay)
+        .Some(.Pinned) => s.pinned.jump(back, stay)
+        .Some(.Diff) => s.diff.jump(back, stay)
         .Some(.ReplyHead) => s.reply_head.jump(back, stay)
         .Some(.Sent) => s.sent.jump(back, stay)
         .Some(.Example) => s.example.jump(back, stay)
@@ -635,6 +644,8 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Before => s.before
         .After => s.after
         .Reply => s.reply
+        .Pinned => s.pinned
+        .Diff => s.diff
         .ReplyHead => s.reply_head
         .Sent => s.sent
         .Rows => s.run.log
@@ -667,6 +678,7 @@ fn App.previous_reply(s: App) -> bool {
 }
 
 fn App.clear_reply(mut s: App) {
+    s.clear_pin()
     s.carry.miss = []
     s.carry.checks = []
     s.live = .None
@@ -811,7 +823,7 @@ pub fn App.look_again(mut s: App) needs { std.sys.Fs } {
     } }
     s.envs = transfuse.envs_in(s.folder)
     if !s.vars_dirty {
-        if !s.env.is_empty() && !s.envs.contains(s.env) { s.env = ""; s.revision += 1 }
+        if !s.env.is_empty() && !s.envs.contains(s.env) { s.env = ""; s.clear_pin(); s.revision += 1 }
         if s.vars_file() != s.vars_was { s.read_vars(s.vars_at.clone()); s.revision += 1 }
     } else { s.clash_vars = s.vars_clash() }
     s.show_vars()
@@ -997,7 +1009,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
 
 /// Uses another environment from now on, or none.
 priv fn App.use_env(mut s: App, name: str) needs { std.sys.Fs } {
-    if s.env != name { s.revision += 1 }
+    if s.env != name { s.clear_pin(); s.revision += 1 }
     s.env = name.clone()
     s.envs = transfuse.envs_in(s.folder)
     if (try transfuse.choose_env(s.folder, name)) is .Err(_) { s.trouble = "Could not save to ${s.folder}" }
@@ -1183,7 +1195,12 @@ priv fn App.shelve(mut s: App) {
         reply: s.reply.clone(), reply_head: s.reply_head.clone(), sent: s.sent.clone()
         look: s.look, filter: s.filter.clone(), held: s.held.clone(), checks: s.carry.checks.clone(), miss: s.carry.miss.clone()
     })
-    let size: u64 = 0
+    s.trim_shelf()
+}
+
+fn App.trim_shelf(mut s: App) {
+    // Count the two extra texts and leave room for the short raw excerpts.
+    let size: u64 = if s.pin is .Some(pin) { pin.body.len() + s.pinned.text.len() + s.diff.text.len() + 512 } else { 0 }
     for x in s.shelf { size += x.size() }
     while size > SHELF_MAX { size -= s.shelf[0].size(); let _ = try s.shelf.remove(0) }
 }
@@ -1408,6 +1425,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Find(t) => s.find = move t
         .Open(i) => {
+            // Clicking the selected request needn't put the reply away and lose its pin.
+            if s.open == .Some(i) && s.pin is .Some(_) { return }
             // Saving can change the order of the list, so find the request again by its name.
             let name = s.saved[i].name.clone()
             if !s.leave() { return }
@@ -1474,7 +1493,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.edited(mut cmds)
         }
         .Trust => { s.note(transfuse.INSECURE, true, mut cmds); s.update(.Send, mut cmds) }
-        .Filter(t) => { s.filter = move t; s.show_again() }
+        .Filter(t) => { s.viewing = .Reply; s.filter = move t; s.show_again() }
         .Times => s.times = !s.times
         .HintMark(i) => if hinted is .Some(h) { s.hint = .Some(Hint { mark: i, ..h }) }
         .HintShut => {}
@@ -1763,7 +1782,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Jump { back } => s.jump(back, false)
         .Leave => if hinted is .Some(_) { return } else if listed is .None && !s.settings && s.sharing is .None && s.about is .None && s.seeking is .Some(side) && s.text_of(side) is .Some(_) { s.seeking = .None } else { s.menu = listed; s.update(.Cancel, mut cmds) }
-        .CopyReply => s.copied = .Some(s.code(s.shown()).text.clone())
+        .CopyReply => s.copied = .Some(s.code(s.displayed()).text.clone())
         .ExampleStatus(t) => { s.example_status = move t; s.noted(mut cmds) }
         .KeepExample => {
             let .Some(r) = s.result else { return }
@@ -1778,6 +1797,15 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .StopMock => s.mock.stop = true
         .CopyMock => s.copied = .Some("http://localhost:${s.mock.port}")
         .SaveReply => s.choosing = .Some(.Reply(s.replies))
+        .PinReply => { s.pin_reply(); s.trim_shelf() }
+        .Compare(which) => if s.pin is .Some(pin) {
+            if which is .Pinned && s.pinned.text.is_empty() {
+                s.pinned = pin.display(s.choices.indent)
+                s.trim_shelf()
+            }
+            if which is .Reply || which is .Pinned || (which is .Diff && !s.diff.text.is_empty()) { s.viewing = which }
+        }
+        .ClearPin => s.clear_pin()
         .Save => { s.dirty = true; let _ = s.store() }
         .Autosave => {
             s.saving = false
@@ -2110,6 +2138,7 @@ priv fn App.settle(mut s: App, r: transfuse.Reply) {
     s.show_sent(r.sent)
     // Its events are on show already.
     if std.mem.replace(mut s.live, .None) is .Some(_) { return }
+    s.compare(r)
     s.put_reply(r)
 }
 
@@ -2137,6 +2166,8 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Before => change(mut s.before, act, pane)
         .After => change(mut s.after, act, pane)
         .Reply => change(mut s.reply, act, pane)
+        .Pinned => change(mut s.pinned, act, pane)
+        .Diff => change(mut s.diff, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
         .Sent => change(mut s.sent, act, pane)
         .Rows => change(mut s.run.log, act, pane)
@@ -2450,6 +2481,7 @@ fn App.fit(mut s: App) -> bool {
     s.query_vars.seek(left)
     s.example.seek(right)
     s.reply.seek(right)
+    if s.pin is .Some(_) { s.pinned.seek(right); s.diff.seek(right) }
     s.reply_head.seek(right)
     s.sent.seek(right)
     let new = s.headers.lay(ask, gutter, c.indent)
@@ -2462,6 +2494,8 @@ fn App.fit(mut s: App) -> bool {
     new = s.example.lay(answer, gutter, c.indent) || new
     // Base64 is one long line, so it is always wrapped.
     new = s.reply.lay(if s.reply.lang == "base64" { fits } else { answer }, gutter, c.indent) || new
+    if s.viewing is .Pinned { new = s.pinned.lay(fits, gutter, c.indent) || new }
+    if s.viewing is .Diff { new = s.diff.lay(fits, gutter, c.indent) || new }
     new = s.reply_head.lay(answer, gutter, c.indent) || new
     new = s.sent.lay(answer, gutter, c.indent) || new
     new = s.run.log.lay(list, gutter, c.indent) || new
