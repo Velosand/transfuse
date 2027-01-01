@@ -24,6 +24,7 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Changed
 
+- **0.36.0:** The app is built with Blood 0.0.30. On a Mac with Apple silicon it is 5% smaller and uses about 5 MB less memory. On Linux, emoji have colours if the computer has a font for them, such as Noto Color Emoji. Before, it was built with Blood 0.0.25, and emoji on Linux had one colour.
 - **0.35.0:** The Mac app uses less memory. It keeps two copies of the window's pixels instead of up to three, which saves 14 MB in the default window on a Retina screen and more in a larger one. Before, memory could go up by that much while the app was open, and stay there.
 - **0.32.0:** The Mac app is signed and checked by Apple, so it opens like any other app. There is also a `.dmg`: open it and drag Transfuse to Applications. Before, a Mac blocked a downloaded copy the first time, and you had to allow it in System Settings.
 

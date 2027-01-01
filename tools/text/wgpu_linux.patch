@@ -1,6 +1,6 @@
 --- a/wgpu_linux.c
 +++ b/wgpu_linux.c
-@@ -2504,6 +2504,8 @@
+@@ -2620,6 +2620,8 @@
      pthread_mutex_unlock(&g_measure_mu);
  }
  #endif
@@ -9,7 +9,7 @@
  
  // Single-pass non-rasterizing HarfBuzz width measurement: never calls ui_text_shape or
  // ui_text_begin_frame, so it never writes to or wipes the live glyph atlas.
-@@ -2544,6 +2546,19 @@
+@@ -2660,6 +2662,19 @@
              return cached;
          }
      }

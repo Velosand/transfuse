@@ -1533,7 +1533,7 @@ test "the mouse selects text in a field" {
         assert !word.is_empty() && word != "b.test/x"
         r.click(b.x + 300.0, y)
         let _ = mouse.follow(mut r.w, 1, 30 * sec)
-        assert mouse.text.selection.empty()
+        assert mouse.text.selection.is_empty()
         r.click(b.x + 14.0, y)
         assert mouse.follow(mut r.w, 2, 31 * sec) is .Some(_) && mouse.text.selected() == word
         r.click(b.x + 14.0, y)

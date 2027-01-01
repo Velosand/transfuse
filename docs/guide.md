@@ -1054,7 +1054,7 @@ The app's own code is Blood. It relies on these things that are not:
 
 ## Build and test
 
-You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
+You need Blood 0.0.30 and a Clang newer than Apple's version 16 ([anomalyco/blood#1926](https://github.com/anomalyco/blood/issues/1926)). Put it in `.toolchain/` or set `BLOOD_CC`.
 
 For an app as small as the released one, run [tools/toolchain.sh](../tools/toolchain.sh) on a Mac with Apple silicon. It downloads 1.5 GB and puts LLVM's Clang and linker in `.toolchain/`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without that linker the app works the same and is about 0.4 MB larger.
 

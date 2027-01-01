@@ -14,7 +14,7 @@
  
  UI_LINUX_INTERNAL uint64_t x11_clipboard_read(LinuxShell *s, uint8_t *out, uint64_t cap);
  UI_LINUX_INTERNAL uint64_t x11_clipboard_write(LinuxShell *s, const uint8_t *text, size_t len);
-@@ -1212,6 +1219,17 @@
+@@ -1436,6 +1443,17 @@
      s->net_full = intern(s->xcb, "_NET_WM_STATE_FULLSCREEN");
      s->net_above = intern(s->xcb, "_NET_WM_STATE_ABOVE");
      s->net_workarea = intern(s->xcb, "_NET_WORKAREA");
@@ -29,10 +29,10 @@
 +    drag.list = intern(s->xcb, "text/uri-list");
 +    uint32_t xdnd = 5u;
 +    xcb_change_property(s->xcb, XCB_PROP_MODE_REPLACE, s->xwin, intern(s->xcb, "XdndAware"), XCB_ATOM_ATOM, 32u, 1u, &xdnd);
+     s->wm_state = intern(s->xcb, "WM_STATE");
      X11ClipState *cs = x11_clip_acquire(s);
      if (cs) {
-         cs->atom_clipboard = intern(s->xcb, "CLIPBOARD");
-@@ -1280,6 +1298,53 @@
+@@ -1535,6 +1553,53 @@
      }
  }
  
@@ -86,15 +86,15 @@
  UI_LINUX_INTERNAL void pump_x11(LinuxShell *s) {
      X11ClipState *cs = x11_clip_find(s);
      xcb_generic_event_t *ev;
-@@ -1293,6 +1358,7 @@
+@@ -1549,6 +1614,7 @@
                  && cm->type == s->wm_protocols && cm->data.data32[0] == s->wm_delete) {
                  ui_linux_push(s, (HostEvent){ .kind = EV_QUIT, .t_ns = mono_ns() });
              }
 +            drag_message(s, cm);
          } else if (type == XCB_CONFIGURE_NOTIFY) {
              const xcb_configure_notify_event_t *cn = (const xcb_configure_notify_event_t *)ev;
-             uint32_t nw = 0u, nh = 0u;
-@@ -1389,6 +1455,7 @@
+             if (cn->window == s->xwin && cn->width > 0u && cn->height > 0u) {
+@@ -1658,6 +1724,7 @@
              x11_clip_handle_request(s, cs, (const xcb_selection_request_event_t *)ev);
          } else if (type == XCB_SELECTION_NOTIFY) {
              const xcb_selection_notify_event_t *sn = (const xcb_selection_notify_event_t *)ev;

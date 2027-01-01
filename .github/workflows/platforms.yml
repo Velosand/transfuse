@@ -23,7 +23,7 @@ on:
 permissions:
   contents: read
 env:
-  BLOOD: https://github.com/anomalyco/blood/releases/download/v0.0.25
+  BLOOD: https://github.com/anomalyco/blood/releases/download/v0.0.30
 
 jobs:
   linux:
@@ -40,7 +40,7 @@ jobs:
       - name: Install what the build needs
         run: |
           cd "$RUNNER_TEMP"
-          (curl -fsSL --parallel -O "$BLOOD/blood-0.0.25-linux-x86_64.tar.gz" \
+          (curl -fsSL --parallel -O "$BLOOD/blood-0.0.30-linux-x86_64.tar.gz" \
             -O https://github.com/gfx-rs/wgpu-native/releases/download/v29.0.1.1/wgpu-linux-x86_64-release.zip) & downloads=$!
           # Only Ubuntu's own packages, without the manual pages and the safe but slow writes.
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
@@ -58,8 +58,8 @@ jobs:
               mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox xdotool xclip zenity python3-gi gir1.2-gtk-3.0 imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
           fi
           wait $downloads
-          echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
-          mkdir blood && tar xzf blood-0.0.25-linux-x86_64.tar.gz -C blood
+          echo "634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab  blood-0.0.30-linux-x86_64.tar.gz" | sha256sum -c
+          mkdir blood && tar xzf blood-0.0.30-linux-x86_64.tar.gz -C blood
           find blood -maxdepth 3 -name 'blood*'
           echo "95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a  wgpu-linux-x86_64-release.zip" | sha256sum -c
           sudo unzip -q wgpu-linux-x86_64-release.zip -d /usr/local
@@ -71,7 +71,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pkgs
-          key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
+          key: pkgs-${{ runner.os }}-0.0.30-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
       # The small one goes in the place of the one that was downloaded.
       - uses: actions/cache@v6
@@ -261,9 +261,9 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           cd $env:RUNNER_TEMP
-          curl.exe -fsSLO "$env:BLOOD/blood-0.0.25-windows-x86_64.zip"
-          if ((Get-FileHash blood-0.0.25-windows-x86_64.zip).Hash -ne '5a1b0c39c73243f5371d05e60f9f9880255f1d8e3b5069a86c4c77f4bf81b914') { throw 'Wrong checksum' }
-          Expand-Archive blood-0.0.25-windows-x86_64.zip blood
+          curl.exe -fsSLO "$env:BLOOD/blood-0.0.30-windows-x86_64.zip"
+          if ((Get-FileHash blood-0.0.30-windows-x86_64.zip).Hash -ne 'cd2afe5aeeb4a63d72cf7800b27bb349a99b069ddbae7592852778dbf9fddbec') { throw 'Wrong checksum' }
+          Expand-Archive blood-0.0.30-windows-x86_64.zip blood
           Get-ChildItem blood
           "$env:RUNNER_TEMP\blood\bin" >> $env:GITHUB_PATH
           "C:\Program Files\LLVM\bin" >> $env:GITHUB_PATH
@@ -272,7 +272,7 @@ jobs:
       - uses: actions/cache@v6
         with:
           path: ${{ runner.temp }}/pkgs
-          key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
+          key: pkgs-${{ runner.os }}-0.0.30-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
       - name: Build what runs scripts
         shell: bash
@@ -388,9 +388,9 @@ jobs:
       - name: Install Blood
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSLO "$BLOOD/blood-0.0.25-macos-arm64.tar.gz"
-          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
-          mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
+          curl -fsSLO "$BLOOD/blood-0.0.30-macos-arm64.tar.gz"
+          echo "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed  blood-0.0.30-macos-arm64.tar.gz" | shasum -a 256 -c
+          mkdir blood && tar xzf blood-0.0.30-macos-arm64.tar.gz -C blood
           dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - uses: actions/cache@v6
@@ -426,9 +426,9 @@ jobs:
       - name: Install Blood
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSLO "$BLOOD/blood-0.0.25-macos-arm64.tar.gz"
-          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
-          mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
+          curl -fsSLO "$BLOOD/blood-0.0.30-macos-arm64.tar.gz"
+          echo "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed  blood-0.0.30-macos-arm64.tar.gz" | shasum -a 256 -c
+          mkdir blood && tar xzf blood-0.0.30-macos-arm64.tar.gz -C blood
           dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - uses: actions/cache@v6
@@ -492,9 +492,9 @@ jobs:
       - name: Install Blood
         run: |
           cd "$RUNNER_TEMP"
-          curl -fsSLO "$BLOOD/blood-0.0.25-macos-arm64.tar.gz"
-          echo "d480f13c805a11a829297fd5dcc9cb0cef71fbcbbacae87725dd3edaabdbe566  blood-0.0.25-macos-arm64.tar.gz" | shasum -a 256 -c
-          mkdir blood && tar xzf blood-0.0.25-macos-arm64.tar.gz -C blood
+          curl -fsSLO "$BLOOD/blood-0.0.30-macos-arm64.tar.gz"
+          echo "302e8fa1c7cdf15822870f8c4577eb7fd1f4796f06beedba6f545f2ac55007ed  blood-0.0.30-macos-arm64.tar.gz" | shasum -a 256 -c
+          mkdir blood && tar xzf blood-0.0.30-macos-arm64.tar.gz -C blood
           dirname "$(find "$PWD/blood" -name blood -type f | head -1)" >> "$GITHUB_PATH"
       - run: blood pkg fetch
       - uses: actions/cache@v6

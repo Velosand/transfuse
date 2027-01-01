@@ -527,7 +527,7 @@ pub struct App {
     near: bool = false
     sizing: bool = false
     /// The size of the window when it was last looked at, and when it changed, until that is saved.
-    window: ui.app.Size = ui.app.Size { w: 0.0, h: 0.0 }
+    window: ui.Size = ui.Size { w: 0.0, h: 0.0 }
     window_ms: Option<u64> = .None
     /// The requests that were sent, the newest last, and whether they are kept.
     past: Vec<transfuse.Sent> = []
@@ -3293,9 +3293,9 @@ fn App.load_font(mut s: App, mut w: ui.Window) needs { ui.WindowHost } {
 /// Remembers the size of the window once it stays the same for a moment. The size it opened with isn't a choice of the user.
 pub fn App.note_size(mut s: App, w: f32, h: f32, now: u64) needs { std.sys.Fs } {
     if w < 1.0 || h < 1.0 { return }
-    if !(s.window == ui.app.Size { w, h }) {
+    if !(s.window == ui.Size { w, h }) {
         if s.window.w > 0.0 { s.window_ms = .Some(now) }
-        s.window = ui.app.Size { w, h }
+        s.window = ui.Size { w, h }
     } else if s.window_ms is .Some(ms) && now >= ms + 500 { s.keep_size() }
 }
 
@@ -3309,9 +3309,9 @@ pub fn App.keep_size(mut s: App) needs { std.sys.Fs } {
 priv fn window_spec(s: App, w: f32, h: f32) -> ui.app.WindowSpec {
     ui.app.WindowSpec {
         kind: .Standard {
-            initial_size: ui.app.Size { w, h }
+            initial_size: ui.Size { w, h }
             // This grows with the zoom by itself.
-            min: .Some(ui.app.Size { w: transfuse.WINDOW_W, h: transfuse.WINDOW_H })
+            min: .Some(ui.Size { w: transfuse.WINDOW_W, h: transfuse.WINDOW_H })
         }
         theme: s.paint().kit
         capacity: 256
