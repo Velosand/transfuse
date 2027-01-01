@@ -95,7 +95,26 @@ pub struct Origin { name: str, source: str, value: str, others: str }
 
 /// Show the winning definition and what it overrides. Never show private or runtime values.
 pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> Vec<Origin> needs { std.sys.Fs } {
-    let names = left_in("${r.url}\n${r.headers}\n${r.body}")
+    let signed = signed_around(folder, name, r)
+    let text = signed.url.clone()
+    for line in signed.headers.lines() {
+        if !line.trim().starts_with("#") || check_on(line) is .Some(_) { text.push("\n$line") }
+    }
+    text.push("\n${signed.body}")
+    let names = left_in(text)
+    let vars = values_with(folder, name, env, more)
+    let start: u64 = 0
+    for _ in 0..5u64 {
+        let end = names.len()
+        for i in start..end {
+            if more.contains(names[i]) { continue }
+            if vars.lookup(names[i]) is .Some(t) {
+                for key in left_in(t) { if !names.contains(key) && names.len() < 256 { names.push(key.clone()) } }
+            }
+        }
+        if names.len() == end { break }
+        start = end
+    }
     let out: Vec<Origin> = []
     for key in names { out.push(Origin { name: key.clone(), source: "", value: "", others: "" }) }
     for path in variable_files(name, env) {
@@ -105,7 +124,7 @@ pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request
                 if pair.name != item.name || pair.value.is_empty() { continue }
                 if item.source != path && !item.source.is_empty() { item.others = "${item.source}  ${item.others}" }
                 item.source = path.clone()
-                item.value = if is_private(path) || is_secret(item.name) { "••••" } else { pair.value.clone() }
+                item.value = if is_private(path) || is_secret(item.name) || is_secret_pair(pair) { "••••" } else { pair.value.clone() }
             }
         }
     }

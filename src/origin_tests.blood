@@ -11,6 +11,9 @@ test "sources follow the same precedence as sending and hide private values" {
         let items = origins("/box", "S/N/Get", "Test", more, r)
         assert items[0].value == "local" && items[0].others.contains("Test.env") && items[0].others.contains("variables.env")
         assert items[1].value == "••••" && items[2].value == "••••" && items[3].source.is_empty()
+        replace_file("/box/Test.env", "url=https://user:pw@example.com\nbase={{host}}/api")?
+        let details = origins("/box", "S/N/Get", "Test", more, Request { url: "{{base}}", headers: "X: {{url}}\n# Off: {{fake}}" })
+        assert details.len() == 3 && details[1].value == "••••" && details[2].name == "host"
         more.insert("host", "runtime")
         assert origins("/box", "S/N/Get", "Test", more, r)[0].source == "Reply or script"
     }
