@@ -4,14 +4,24 @@ test "a certificate is only for its own host" {
     for (typed, url) in [
         ("api.test", "https://api.test/x"), ("API.test", "https://Api.Test:8443?x"), ("https://api.test/", "https://api.test"), ("api.test:8443", "https://api.test:8443/")
         ("api.test:443", "https://api.test/"), ("api.test", "https://ann:p@api.test/"), ("[::1]", "https://[::1]:8443/"), ("[::1]:443", "https://[::1]/")
-        ("münchen.test", "https://xn--mnchen-3ya.test/"), ("München.test:8443", "https://xn--mnchen-3ya.test:8443/")
+        ("münchen.test", "https://xn--mnchen-3ya.test/"), ("München.test:8443", "https://xn--mnchen-3ya.test:8443/"),
+        ("https://api.test:x@api.test", "https://api.test:8443/"), ("https://api.test/api.test:8080", "https://api.test:8443/"), ("https://[::1]:x@[::1]", "https://[::1]:8443/"), ("api.test:0443", "https://api.test/"), ("api.test:", "https://api.test:8443/")
     ] { assert is_for(typed, url) }
     for (typed, url) in [
         ("api.test", "https://other.test/"), ("api.test", "https://x.api.test/"), ("api.test", "https://api.test.other.test/"), ("API.test:8443", "https://api.test/")
         ("api.test", "https://api.test:x@other.test/"), ("api.test", "https://api.test@other.test/"), ("api.test", "https://a@api.test@other.test/"), ("api.test", "https://other.test\\@api.test/")
         // Curl goes to other.test for these.
-        ("api.test", "other.test/?x=https://api.test/"), ("api.test", "ftp://api.test/"), ("api.test", "https:///api.test/"), ("", "https://api.test/"), ("", "https://"), ("https://", "https://api.test/")
+        ("api.test", "other.test/?x=https://api.test/"), ("api.test", "ftp://api.test/"), ("api.test", "https:///api.test/"), ("", "https://api.test/"), ("", "https://"), ("https://", "https://api.test/"),
+        ("[::1", "https://[::1]:443/"), ("https://[::1", "https://[::1/"), ("https://[::1]evil:443", "https://[::1]evil:443/")
     ] { assert !is_for(typed, url) }
+    assert place_of("https://[::1/path") is .None
+    assert place_of("https://[::1]evil:443/") is .None
+    assert place_of("https://[]/") is .None
+    assert place_of("https://api.test:abc/") is .None
+    assert place_of("https://api.test:0/") is .None
+    assert place_of("https://api.test:70000/") is .None
+    assert place_of("https://a]b/") is .None
+    assert place_of("https://api.test:x@other.test/") == .Some(("other.test", "443"))
 }
 
 test "a certificate is kept and given to curl" {
