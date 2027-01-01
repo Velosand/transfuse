@@ -330,12 +330,27 @@ fn hide(r: Request) -> Request {
 
 fn hide_address(url: str) -> str { let t = Tuck {}; swap_address(url, mut t) }
 
+priv fn swap_params(text: str, prefix: str, mut t: Tuck) -> str {
+    let out = ""
+    let first = true
+    for part in text.split("&") {
+        out.push(if first { prefix } else { "&" })
+        first = false
+        let eq = part.find("=") ?? part.len()
+        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=${t.put(part[0..eq].clone(), part[eq + 1..part.len()].clone(), false)}" } else { part.clone() })
+    }
+    out
+}
+
 priv fn swap_address(url: str, mut t: Tuck) -> str {
     let start = url.find("://") ?? 0
     if start > 0 { start += 3 }
-    let query = url.find("?") ?? url.len()
+    let frag = url.find_from("#", start) ?? url.len()
+    let query = url.find_from("?", start) ?? frag
+    if query > frag { query = frag }
     let path = url.find_from("/", start) ?? query
-    let host = url[start..std.num.max(start, std.num.min(path, query))].clone()
+    if path > query { path = query }
+    let host = url[start..std.num.max(start, path)].clone()
     let out = url[0..start].clone()
     let at: u64 = 0
     while (try host.find_from("@", at)) is .Ok(i) { at = i + 1 }
@@ -347,13 +362,7 @@ priv fn swap_address(url: str, mut t: Tuck) -> str {
     }
     out.push(host[at..host.len()])
     out.push(url[start + host.len()..std.num.max(query, start + host.len())])
-    if query >= url.len() { return out }
-    let first = true
-    for part in url[query + 1..url.len()].clone().split("&") {
-        out.push(if first { "?" } else { "&" })
-        first = false
-        let eq = part.find("=") ?? part.len()
-        out.push(if eq < part.len() && is_secret(part[0..eq]) { "${part[0..eq]}=${t.put(part[0..eq].clone(), part[eq + 1..part.len()].clone(), false)}" } else { part.clone() })
-    }
+    if query < frag { out.push(swap_params(url[query + 1..frag].clone(), "?", mut t)) }
+    if frag < url.len() { out.push(swap_params(url[frag + 1..url.len()].clone(), "#", mut t)) }
     out
 }
