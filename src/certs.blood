@@ -26,8 +26,8 @@ pub fn keep_certs(folder: str, list: Vec<Cert>) -> bool needs { std.sys.Fs } {
     keep_private(std.path.join(folder, CERTS), text)
 }
 
-/// The host and port of a web address, or nothing if there is any doubt about where curl would go.
-fn place_of(url: str) -> Option<(str, str)> {
+/// The host and port of a web address, and whether the authority named a port.
+priv fn parse_place(url: str) -> Option<(str, str, bool)> {
     let low = low(url.trim())
     let start: u64 = if low.starts_with("https://") { 8 } else if low.starts_with("http://") { 7 } else { return .None }
     let end = low.len()
@@ -38,18 +38,44 @@ fn place_of(url: str) -> Option<(str, str)> {
     if parts.len() > 2 || host.contains("\\") || host.contains("%") { return .None }
     host = parts[parts.len() - 1].clone()
     let port = if start == 8 { "443" } else { "80" }
-    let from_ = if host.starts_with("[") { host.find("]") ?? 0 } else { 0 }
-    if (try host.find_from(":", from_)) is .Ok(i) { port = host[i + 1..host.len()].clone(); host = host[0..i].clone() }
-    if host.is_empty() { .None } else { .Some((host, port)) }
+    let explicit = false
+    let from_: u64 = 0
+    if host.starts_with("[") {
+        let close = match try host.find("]") { .Ok(i) => i, .Err(_) => return .None }
+        if close <= 1 || (close + 1 < host.len() && host.byte(close + 1) != 58) { return .None }
+        from_ = close + 1
+    } else if host.contains("]") {
+        return .None
+    }
+    if (try host.find_from(":", from_)) is .Ok(i) {
+        let raw_port = host[i + 1..host.len()].clone()
+        host = host[0..i].clone()
+        if !raw_port.is_empty() {
+            for j in 0..raw_port.len() {
+                let b = raw_port.byte(j)
+                if b < 48 || b > 57 { return .None }
+            }
+            let parsed: Option<u64> = try std.num.parse_u64(raw_port)
+            let n = match parsed { .Some(v) => v, .None => return .None }
+            if n == 0 || n > 65535 { return .None }
+            port = "$n"
+            explicit = true
+        }
+    }
+    if host.is_empty() { .None } else { .Some((host, port, explicit)) }
+}
+
+/// The host and port of a web address, or nothing if there is any doubt about where curl would go.
+fn place_of(url: str) -> Option<(str, str)> {
+    match parse_place(url) { .Some((host, port, _)) => .Some((host, port)), .None => .None }
 }
 
 /// Whether what the user typed as the host of a certificate is where `url` goes. Without a port it is for every port.
 fn is_for(typed: str, url: str) -> bool {
     let typed = web_form(low(typed))
     let whole = if typed.contains("://") { typed } else { "https://$typed" }
-    let (Some((host, port)), Some((to, to_port))) = (place_of(whole), place_of(url)) else { return false }
-    let any = !whole.contains("$host:")
-    host == to && (any || port == to_port)
+    let (Some((host, port, explicit)), Some((to, to_port, _))) = (parse_place(whole), parse_place(url)) else { return false }
+    host == to && (!explicit || port == to_port)
 }
 
 priv fn is_p12(path: str) -> bool { low(path).ends_with(".p12") || low(path).ends_with(".pfx") }
