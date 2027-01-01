@@ -1,6 +1,7 @@
 namespace transfuse.app
 
 test "suggested checks pass the original response and avoid embedding tokens" {
+    assert JsonPick { path: "state", raw: "\"null\"", simple: true }.suggestions().len() == 2
     assert JsonPick { path: "link", raw: "\"https://user:pw@example.com\"", simple: true }.suggestions().len() == 2
     let text = "{\"user\":{\"tags\":[1,2],\"token\":\"abc\",\"active\":true,\"name\":\"empty\"}}"
     for key in ["tags", "token", "active", "name"] {

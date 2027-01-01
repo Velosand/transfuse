@@ -66,7 +66,7 @@ fn JsonPick.suggestions(j: JsonPick) -> Vec<str> {
     let kind = if v.is_array() { "an array" } else if v.is_object() { "an object" } else if v.is_str() { "a string" } else if v.is_bool() { "a boolean" } else { "a number" }
     let out: Vec<str> = ["${j.path} is $kind", "${j.path} exists"]
     if v.is_array() { out.push("${j.path} has ${v.len()} items") }
-    else if !v.is_object() && !transfuse.is_secret(j.path) && !j.raw.contains("://") && j.raw.len() <= 100 && !j.raw.contains("{{") && !j.raw.contains("\\") {
+    else if !v.is_object() && j.raw != "\"null\"" && !transfuse.is_secret(j.path) && !j.raw.contains("://") && j.raw.len() <= 100 && !j.raw.contains("{{") && !j.raw.contains("\\") {
         out.push("${j.path} is ${j.raw}")
     }
     out
