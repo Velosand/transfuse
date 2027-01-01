@@ -196,6 +196,7 @@ The page only lists what there is to share, with how many:
 - **Look before you share.** Transfuse knows a secret by its name or place. It can't tell that a word in the middle of a body is one.
 - Anyone who has a file with ticked things can use them, for example to sign in as you.
 - Variables that the requests use always go along. `{{names}}` stay names.
+- Scripts always go along as they are. Look for passwords in them first. The other person has to turn them on.
 - WebSocket and gRPC requests stay out. The page names them.
 - A form goes along without its files. The other person chooses their own.
 - Postman ignores the last five. It also doesn't show query rows that are off, and checks. They come back in Transfuse.
@@ -369,7 +370,7 @@ WebSockets, gRPC calls and runs of a folder don't have this tab. To get the valu
 
 ## Check a reply
 
-A check says what the reply of a request has to be like. You need no scripts.
+A check says what the reply of a request has to be like. For anything that a check can't say, use a [script](#scripts).
 
 1. Open the request and click Checks.
 2. Write one check in each field, such as `status is 200`.
@@ -398,6 +399,85 @@ A check says what the reply of a request has to be like. You need no scripts.
 
 Checks are kept with the request, as lines such as `# @check status is 200` among its headers. They aren't sent.
 
+## Scripts
+
+A script is a bit of JavaScript that runs before a request is sent, or after its reply. Use one to sign a request, to work out a value, or to test a reply in a way that a [check](#check-a-reply) can't.
+
+1. Open the request and click Scripts.
+2. Choose Before sending or After the reply, and type the script.
+3. Send the request. The tests of the script are listed under Checks. What it writes with `console.log`, and each request it sends, is at the end of the Sent tab.
+
+The commands have the same names as in Postman. This one goes before the request, and signs it:
+
+```js
+const time = String(Date.now());
+pm.request.headers.upsert({ key: "X-Time", value: time });
+pm.request.headers.upsert({ key: "X-Signature", value: CryptoJS.HmacSHA256(time, pm.environment.get("secret")).toString() });
+```
+
+This one goes after the reply. It tests the reply and keeps a value for other requests:
+
+```js
+pm.test("There is a user", () => {
+  pm.response.to.have.status(200);
+  pm.expect(pm.response.json().users).to.have.length.above(0);
+});
+pm.environment.set("userId", pm.response.json().users[0].id);
+```
+
+This one goes before the request. It signs in with another request, and uses the token:
+
+```js
+const reply = await pm.sendRequest({
+  url: pm.variables.replaceIn("https://{{host}}/login"),
+  method: "POST",
+  header: { "Content-Type": "application/json" },
+  body: { mode: "raw", raw: JSON.stringify({ user: "ada", password: pm.environment.get("password") }) },
+});
+pm.request.headers.upsert({ key: "Authorization", value: "Bearer " + reply.json().token });
+```
+
+| You can use | For |
+|---|---|
+| `pm.request` | The method, address, headers and body. A script before the request can change them. |
+| `pm.response` | The status, headers, time and body of the reply, such as `pm.response.json()` |
+| `pm.test`, `pm.expect` | Tests. A failed one counts like a failed check. |
+| `pm.environment`, `pm.collectionVariables`, `pm.globals` | Values for this request and the ones after it |
+| `pm.variables` | Values for this request only |
+| `pm.iterationData`, `pm.info`, `pm.cookies` | The row of a data file, the name of the request, and the cookies that the reply sets |
+| `pm.sendRequest` | Another request, with `await` or with a function that gets the reply |
+| `CryptoJS`, `btoa`, `atob`, `Buffer` | MD5, SHA and HMAC, AES, Base64 and hex |
+
+The older names, such as `postman.setEnvironmentVariable`, `tests` and `responseBody`, work too.
+
+- **Values you set** are kept in memory, like [values from replies](#use-a-value-from-a-reply), and are gone when you close the app. All three scopes share one list. Your `.env` files don't change.
+- **For a whole folder:** put a file `.before.js` or `.after.js` in the folder, such as `~/Transfuse/Shop/.before.js`. It runs for every request in it, before the script of the request itself.
+- **In a run:** scripts also run in a run of a folder, with a data file and [on the command line](#run-from-the-command-line).
+- **Requests of a script:** they go through your proxy, with your [client certificates](#client-certificates). `{{names}}` in them aren't filled in, so use `pm.variables.replaceIn`. In the window they use your cookies too. A script can send 50 of them, one after another, and each can take a minute.
+- **When an error is right:** if a test looks at the status and passes, a status such as 404 counts as good.
+
+### Scripts from someone else
+
+Scripts that come with an import, or with a folder from git, are off until you turn them on. Read them in the Scripts tab, then click Turn on there. That is for the whole collection, and only on your computer. Turn off stops them again. If you write the first script of a collection yourself, it is on right away.
+
+A script can read the values of the request, its folders and its environment, such as a password. It can put them into the request, or send them anywhere with `pm.sendRequest`. That is why you should read it first. These limits are always there:
+
+- It can't open files or start programs. It runs in a separate program that has no commands for that.
+- Transfuse sends its requests, and lists each of them in the Sent tab and in the output of `transfuse run`. A run in the window doesn't list them, so send a request by itself to see them.
+- It can't add a file to a request.
+- It is stopped after 2 seconds of work, without the time it waits for a reply, or if it needs more than 256 MB of memory.
+
+### What scripts can't do yet
+
+- `pm.visualizer`, `pm.vault`, `pm.cookies.jar` and `pm.execution.skipRequest` aren't there. Nor are packages such as `lodash`, `moment` and `ajv`, or other encryption than AES. A script that uses one stops, and the app says which one it was.
+- `setNextRequest` does nothing. A run keeps its order. For another one, [write a list](#in-an-order-of-your-own).
+- Scripts don't run for WebSockets and gRPC, or for replies larger than 10 MB.
+- A script can send text and forms, but no files.
+- On a Mac, the engine of macOS runs scripts, and on Windows and Linux it is QuickJS. The `pm` commands are the same, but the words of an error can differ. `toLocaleString` writes dates and numbers in the way of a country only on a Mac.
+- `Math.random` and `crypto.getRandomValues` are fine for test data, but not for real keys.
+
+A script is kept with the request, as lines that start with `# |` under `# @before` or `# @after`.
+
 ## Run from the command line
 
 The app is also a command, for a terminal, a CI job or cron. It opens no window and needs no display.
@@ -410,6 +490,7 @@ transfuse run Shop --data users.csv         # once for each row of a file
 transfuse run Smoke.run                     # requests in an order of your own
 transfuse run Shop --bail                   # stops after the first request that fails
 transfuse run Shop --report results.xml     # also saves the results, as JUnit or JSON
+transfuse run Shop --scripts                # also runs scripts that aren't turned on
 transfuse run Shop --dir ./api              # requests from another folder than ~/Transfuse
 transfuse mock Shop                         # a mock server for a folder
 transfuse --help
@@ -433,6 +514,7 @@ FAIL  404  GET  Shop/2 List  41 ms
 - **Environment:** without `--env`, it is the one you chose in the window.
 - **Folder or request:** if both have the same name, `Shop` is the request and `Shop/` is the folder.
 - **Secrets:** it never prints headers, bodies or addresses. A failed [check](#check-a-reply) prints the one value that it looked at, up to 80 characters. It leaves that out if it is the whole body, or if the name looks like a token or a password. In an error message, it hides values from replies and values whose name looks like a token or a password.
+- **Scripts:** it runs the [scripts](#scripts) of collections that you turned on in the window. In CI nothing is turned on, so add `--scripts`. Only do that with scripts you have read.
 - **OAuth 2.0:** it can get and renew tokens, but it never opens a browser. A request that needs one fails and says so. Tokens are kept in `.tokens` in the folder with the requests.
 - **Proxy and client certificates:** it uses the ones from Settings. They are read from the folder with the requests, so `--dir` uses that folder's.
 - **gRPC:** it makes your saved [gRPC](#grpc) calls too, and shows their gRPC status, such as `ok    0 OK  gRPC  Shop/Get`. If a call gets many messages, it stops after 30 seconds or about 100 KB, and what came by then is the reply.
@@ -702,20 +784,21 @@ It is kept in the file `.sign-in` in that folder, as plain text. Don't share tha
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.25.0 and the memory is from 0.1.0, from 29 to 31 December 2026.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.30.0 and the memory is from 0.1.0, from 29 December 2026 to 1 January 2027.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 2.05 MB | 502 MB |
+| **Mac**, installed | 2.25 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 2.9 MB | 583 MB |
+| **Windows**, installed | 3.8 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
-| **Linux**, installed | 5.5 MB | 580 MB |
+| **Linux**, installed | 6.4 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
 
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
 - Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
 - The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
+- The program that runs scripts is 0.5 MB of it on a Mac, 0.8 MB on Windows and 0.7 MB on Linux. It only starts when a request has a script.
 - On Linux, 2.9 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
 - Memory is the "Footprint" on the Mac, the private working set on Windows and the proportional set size on Linux.
 
@@ -746,7 +829,9 @@ Forms with files come across without the files. Choose each one again under Body
 
 The first example of each request comes across, for a [mock server](#mock-server).
 
-Scripts, other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
+Scripts come across, but they are off. [Read them and turn them on](#scripts-from-someone-else). Some commands [aren't there yet](#what-scripts-cant-do-yet).
+
+Other kinds of sign-in and Postman's history don't come across. The app lists the requests that need a look.
 
 ### Passwords and tokens in an import
 
@@ -822,7 +907,7 @@ For other tools, add this to their MCP settings. On Windows and Linux, use the p
 - **Environments:** requests are sent with the environment you chose in the window. The AI tool sees its name and can't switch it.
 - **Your sign-ins:** the AI tool can send a saved request with its sign-in, but Transfuse hides the values of headers and address parts that look like tokens or passwords. It doesn't hide secrets in a body, or ones the server repeats in its reply. The AI tool can't save a request that uses a variable whose name looks like a token or password.
 - **Cookies:** requests from the AI tool never use the cookies that Transfuse keeps, and don't add any. The values of `Cookie` and `Set-Cookie` headers are hidden.
-- **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. Your [checks](#check-a-reply) work too, and the AI tool sees how they went. The AI tool can't add rules, or save a request that uses such a value.
+- **Values from replies:** a rule that you added, such as saving a token, also works when the AI tool sends that request. The value stays until the AI tool closes Transfuse. Your [checks](#check-a-reply) and the [scripts](#scripts) you turned on work too, and the AI tool sees how they went. The AI tool can't add rules or scripts, or save a request that uses such a value.
 - **Requests can change data.** A saved `DELETE` really deletes, also in a run of a folder. Let your AI tool ask you before it sends.
 - **gRPC:** the AI tool can send your saved [gRPC](#grpc) calls, also in a run of a folder, and make new ones. It can ask a server for its methods and messages if the server lists them. If it doesn't, save a request with its `.proto` file first, because the AI tool can't choose a file itself. A stream is stopped after 30 seconds or about 100 KB, and the AI tool gets what came until then.
 - **Uploads:** the AI tool can send a saved request that has a file you chose. It can't add a file itself.
@@ -853,15 +938,16 @@ The code of both sides is in [src/update.blood](../src/update.blood) and [update
 - Copy as curl leaves out the cookies and the proxy.
 - A reply can be up to 256 MB. Text can be in UTF-8 or in the encoding that the server names, such as `windows-1256`. Replies that aren't text are only shown as [bytes](#look-at-a-reply-in-another-way). To open one in another app, click Save beside Copy and choose where to keep it. Save writes exactly what the server sent, also for JSON that the window lays out.
 - A request body that you type can be up to 9 MB. Files can be larger.
-- It has no sync and no test scripts. To give requests to someone else, [share them as a file](#share-requests).
+- It has no sync. To give requests to someone else, [share them as a file](#share-requests).
 
 ## How it is made
 
-The app's own code is Blood. It relies on three things that are not:
+The app's own code is Blood. It relies on these things that are not:
 
 - The system's `curl` program sends the requests. Blood's own TLS is early and unaudited, so it isn't used. The address, headers and body go to curl through a pipe, so they don't show in the list of running programs.
 - For WebSockets, Blood packs and unpacks the messages. A short script in [src/pipe.blood](../src/pipe.blood) carries them over the encrypted connection, in Perl on a Mac and PowerShell on Windows. On Linux, `openssl` and `bash` do it.
 - gRPC works the same way, with Blood's HTTP/2 code. On Windows, PowerShell can't set up encryption for HTTP/2, so the app starts itself once more for it, with [src/pipe_win.c](../src/pipe_win.c).
+- [QuickJS](https://bellard.org/quickjs/) runs the scripts, in a small program of its own beside the app. [engine/main.c](../engine/main.c) starts it without files and network, and [engine/pm.js](../engine/pm.js) has the `pm` commands.
 - Blood's `ui` package draws the window. Its lowest layer is Objective-C on the Mac and C on Windows and Linux. [src/window_mac.m](../src/window_mac.m) adds the Settings menu and the double-click on a Mac, sees when the system goes light or dark, and makes shortcuts work with every keyboard layout. [src/field_mouse.blood](../src/field_mouse.blood) selects text in fields with the mouse.
 
 ## Build and test
@@ -881,6 +967,8 @@ The live tests send real requests to a small server:
 
 ```sh
 python3 tests/server.py &
+sh tools/engine.sh build/transfuse-scripts   # the program that runs scripts
+python3 tests/scripts.py build/transfuse-scripts
 TRANSFUSE_LIVE=1 blood test
 python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse   # the command line, also needs the gRPC servers below
 python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse   # AI tools, also needs the gRPC servers below

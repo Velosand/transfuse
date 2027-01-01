@@ -212,7 +212,7 @@ priv fn seek_bar(s: App, mut v: ui.View<Msg>, side: Which, w: f32) -> f32 {
 /// Where the text of the request is.
 fn pane_id(which: Which) -> ui.Id {
     let ask = root_id().child("main").child("panes").child("ask")
-    match which { .Headers => ask.child("code"), .Graph => ask.child("body").child("query").child("code"), _ => ask.child("body").child("code") }
+    match which { .Headers => ask.child("code"), .Graph => ask.child("body").child("query").child("code"), .Before | .After => ask.child("scripts").child("code"), _ => ask.child("body").child("code") }
 }
 
 /// How wide the request is. With another zoom, the letters are a little wider or narrower.
@@ -246,8 +246,9 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
     let side_w = s.layout.side_in(size.w)
     let main_w = size.w - side_w
     let half = s.ask_w(size.w)
-    // The six tabs have less space around them where there is little.
-    let room = if half < 385.0 || transfuse.LINUX { 7.0 } else { 10.0 }
+    // The seven tabs have less space around them where there is little, and then a shorter name.
+    let room = if half < 420.0 || transfuse.LINUX { 5.0 } else if half < 456.0 { 7.0 } else { 10.0 }
+    let short = half < (if transfuse.LINUX { 430.0 } else { 386.0 })
     let tall = size.h - p.top_h() - p.bar_h()
     let root = v.style(ui.Style { bg: .Some(rgb(p.back)) })
     v.row("root", ui.Box { h: .Fill, style: root }) { mut v =>
@@ -258,19 +259,23 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
             top(s, mut v)
             v.row("panes", ui.Box { h: .Fill }) { mut v =>
                 // A gRPC address has no query.
-                let ask: Which = if s.on_rpc() && s.ask is .Query { .Body } else { s.ask }
+                let ask: Which = if s.on_rpc() && s.ask is .Query || ((s.on_rpc() || s.on_socket()) && (s.ask is .Before || s.ask is .After)) { .Body } else { s.ask }
                 v.col("ask", ui.Box { w: .Fixed(half), h: .Fill }) { mut v =>
-                    v.row("bar", bar_box(p, mut v)) { mut v =>
+                    v.row("bar", ui.Box { gap: if short { 2.0 } else { 4.0 }, ..bar_box(p, mut v) }) { mut v =>
                         if !s.on_rpc() { tab(p, mut v, "query", "Query", .Query, ask, room) }
                         tab(p, mut v, "headers", "Headers", .Headers, ask, room)
                         tab(p, mut v, "body", if s.on_socket() || s.on_rpc() { "Message" } else { "Body" }, .Body, ask, room)
                         tab(p, mut v, "auth", "Auth", .Auth, ask, room)
-                        tab(p, mut v, "vars", "Variables", .Vars, ask, room)
+                        tab(p, mut v, "vars", if short { "Vars" } else { "Variables" }, .Vars, ask, room)
                         tab(p, mut v, "checks", "Checks", .Checks, ask, room)
+                        if !s.on_socket() && !s.on_rpc() {
+                            let now: Which = if ask is .After || (!(ask is .Before) && s.before.text.trim().is_empty() && !s.after.text.trim().is_empty()) { .After } else { .Before }
+                            tab(p, mut v, "scripts", "Scripts", now, ask, room)
+                        }
                     }
                     let say = private_say(s, ask)
                     let tall = tall - seek_bar(s, mut v, .Body, half) - if say.is_empty() { 0.0 } else { PRIVATE_H }
-                    if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono(), s.hint) }
+                    if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Before || ask is .After { scripts(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono(), s.hint) }
                     if !say.is_empty() { private_bar(s, mut v, ask, say) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
@@ -1606,7 +1611,35 @@ priv fn checks(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
                 }
             }
         }
+        for i in 0..s.carry.checks.len() {
+            let c = s.carry.checks[i].clone()
+            if c.scripted { v.text_box("test$i", "${if c.why.is_empty() { "✓" } else { "!" }}  ${c.text}", .Fill, .Hug, v.style(ui.Style { color: .Some(rgb(if c.why.is_empty() { p.green } else { p.red })), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+        }
         for (k, line) in [("a", "Look at: status, time (in ms), body, header ETag, or a value such as users[0].id"), ("b", "Compare: is, is not, contains, above, below, exists, is missing")] { v.text_box(k, line, .Fill, .Hug, quiet) }
+    }
+}
+
+/// The Scripts tab: what runs before the request is sent and after its reply came, and whether it may.
+priv fn scripts(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
+    let p = s.paint()
+    let on = s.may_run == .Some(true)
+    let any = !s.script_dirs.is_empty() || !s.before.text.trim().is_empty() || !s.after.text.trim().is_empty()
+    let after = s.ask is .After
+    v.col("scripts", ui.Box { w: .Fixed(w), h: .Fixed(h) }) { mut v =>
+        v.row("which", ui.Box { h: .Fixed(p.bar_h()), gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets.xy(10.0, (p.bar_h() - 28.0) / 2.0) }) }) { mut v =>
+            tab(p, mut v, "before", "Before sending", .Before, s.ask, 8.0)
+            tab(p, mut v, "after", "After the reply", .After, s.ask, 8.0)
+            v.space()
+            if any || s.may_run is .Some(_) { ui.kit.button(mut v, "let", if on { "Turn off" } else { "Turn on" }, ui.kit.ButtonStyle { size: .Sm }, p.kit, .LetScripts(!on)) }
+        }
+        let off = any && !on
+        let dir = if s.script_dirs.is_empty() { "" } else { s.script_dirs[s.script_dirs.len() - 1].clone() }
+        let line = if off { "The scripts of this collection are off. Read them first." }
+            else if !dir.is_empty() { "The scripts of the $dir folder run first." }
+            else if after { "JavaScript with pm, such as pm.test and pm.expect." }
+            else { "JavaScript with pm, such as pm.environment.set." }
+        v.text_box("about", line, .Fill, .Fixed(HINT_H), v.style(ui.Style { color: .Some(rgb(if off { p.amber } else { p.quiet })), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 14.0, top: 3.0, right: 10.0, bottom: 0.0 } }))
+        pane(p, mut v, "code", if after { s.after } else { s.before }, s.ask, w, h - p.bar_h() - HINT_H, s.mono())
     }
 }
 
@@ -1774,7 +1807,7 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, gutter: f3
 /// Whether a pane wants this key, or leaves it to the window.
 priv fn takes(key: ui.KeyIn, mods: ui.Mods, which: Which) -> bool {
     if mods.ctrl { return false }
-    let edits = which is .Headers || which is .Body || which is .Vars || which is .Graph || which is .GraphVars || which is .Example
+    let edits = which is .Headers || which is .Body || which is .Vars || which is .Graph || which is .GraphVars || which is .Example || which is .Before || which is .After
     match key {
         .Char { ch } => mods.cmd && (ch == 'a' || ch == 'c' || (edits && (ch == 'x' || ch == 'v' || ch == 'z' || ch == 'Z' || ch == 'y')))
         .Enter => edits && !mods.cmd

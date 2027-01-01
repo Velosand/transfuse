@@ -1,6 +1,6 @@
 # Transfuse
 
-A 2.05 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
+A 2.25 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
 [Website](https://transfuseapp.com) · [Docs](https://transfuseapp.com/docs/) · [Changelog](CHANGELOG.md)
 
@@ -17,7 +17,7 @@ A 2.05 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 
 | | **Transfuse** | Postman | Bruno | Yaak |
 |---|:---:|:---:|:---:|:---:|
-| App size | **2.05 MB** | 502 MB | 566 MB | 207 MB |
+| App size | **2.25 MB** | 502 MB | 566 MB | 207 MB |
 | Memory when idle | **59 MB** | about 400 MB | about 450 MB | about 250 MB |
 | Price | **Free forever** | Free for one person | Free, paid plans | Paid at work |
 | Open source | ✅ | ❌ | ✅ | ✅ |
@@ -26,7 +26,7 @@ A 2.05 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 | Checks on replies | ✅ | ✅ | ✅ | ❌ |
 | Mock servers | ✅ | ✅ | Beta | ❌ |
 | Runs from CSV or JSON | ✅ | ✅ | Paid | ❌ |
-| Scripts | ❌ | ✅ | ✅ | ❌ |
+| Scripts | ✅ | ✅ | ✅ | ❌ |
 
 Sizes and memory are from a Mac. See [the full table](https://transfuseapp.com/compare/#feature-by-feature), [how we measured](https://transfuseapp.com/compare/#sizes) and [the numbers for Windows and Linux](docs/guide.md#size-and-memory).
 
@@ -59,13 +59,13 @@ The app isn't signed, so your Mac or Windows stops a downloaded copy the first t
 - **Import:** brings in [Postman](https://transfuseapp.com/docs/import-postman/) and [Bruno](https://transfuseapp.com/docs/import-bruno/) collections, [OpenAPI and Swagger files](https://transfuseapp.com/docs/import-openapi/) and [curl commands](https://transfuseapp.com/docs/curl/). Copies requests as curl, JavaScript or Python.
 - **Your files:** keeps each request as a `.http` file in `~/Transfuse`, or in [a folder you share with git](https://transfuseapp.com/docs/settings/#use-another-folder). It can also [share a request or a folder as one file](https://transfuseapp.com/docs/share-requests/), which Postman can open too.
 - **Sign-ins:** [bearer token, Basic, Digest, NTLM, AWS signature and OAuth 2.0](https://transfuseapp.com/docs/sign-ins/), for one request or a whole folder, with [environments](https://transfuseapp.com/docs/environments/) for local and production.
-- **Tests:** [checks](https://transfuseapp.com/docs/checks/) replies without scripts, [uses values from one reply](https://transfuseapp.com/docs/values/) in the next request, and [runs whole folders](https://transfuseapp.com/docs/folders/), also with a CSV or JSON file.
+- **Tests:** [checks](https://transfuseapp.com/docs/checks/) replies without scripts, runs Postman-style [scripts](docs/guide.md#scripts) before and after a request, [uses values from one reply](https://transfuseapp.com/docs/values/) in the next request, and [runs whole folders](https://transfuseapp.com/docs/folders/), also with a CSV or JSON file.
 - **Command line:** [`transfuse run`](https://transfuseapp.com/docs/command-line/) works in a terminal, CI or cron.
 - **Mock server:** [answers in place of your API](https://transfuseapp.com/docs/mock-server/) with example replies.
 - **AI tools:** Claude Code, Cursor and others can [send your saved requests](https://transfuseapp.com/docs/ai-tools/) through MCP.
 - **Network:** [cookies, a proxy and client certificates](https://transfuseapp.com/docs/settings/#cookies).
 
-It has no sync and no test scripts. [The limits](https://transfuseapp.com/docs/limits/) are in the docs too.
+It has no sync. [The limits](https://transfuseapp.com/docs/limits/) are in the docs too.
 
 The docs describe the newest release. [docs/guide.md](docs/guide.md) has the same text for the code you are looking at.
 

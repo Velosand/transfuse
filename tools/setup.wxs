@@ -19,13 +19,14 @@
               <Shortcut Id="Menu" Directory="ProgramMenuFolder" Name="Transfuse" WorkingDirectory="INSTALLFOLDER" Icon="transfuse.ico" Advertise="yes" />
             </File>
           </Component>
+          <Component Id="Scripts" Guid="*" Win64="yes"><File Source="build/transfuse-scripts.exe" KeyPath="yes" /></Component>
           <Component Id="License" Guid="*" Win64="yes"><File Source="LICENSE.md" KeyPath="yes" /></Component>
           <Component Id="Notices" Guid="*" Win64="yes"><File Source="THIRD-PARTY-NOTICES.md" KeyPath="yes" /></Component>
         </Directory>
       </Directory>
     </Directory>
     <Feature Id="All" Title="Transfuse">
-      <ComponentRef Id="App" /><ComponentRef Id="License" /><ComponentRef Id="Notices" />
+      <ComponentRef Id="App" /><ComponentRef Id="Scripts" /><ComponentRef Id="License" /><ComponentRef Id="Notices" />
     </Feature>
   </Product>
 </Wix>

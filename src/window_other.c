@@ -237,6 +237,7 @@ void transfuse_keys_clear(void) {}
 
 #include <errno.h>
 #include <iconv.h>
+#include <unistd.h>
 #include <string.h>
 
 // See src/keys.blood.
@@ -270,7 +271,10 @@ long long transfuse_keys_utf8(const unsigned char *name, size_t name_n, const un
     return bad > size / 2 ? 0 : (long long)size;
 }
 void transfuse_window_console(void) {}
-int transfuse_window_path(unsigned char *out, size_t n) { return 0; }
+int transfuse_window_path(unsigned char *out, size_t n) {
+    ssize_t length = readlink("/proc/self/exe", (char *)out, n);
+    return length > 0 && (size_t)length < n ? (int)length : 0;
+}
 int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }
 // See Picker.ask_theme in src/pick.blood.
 bool transfuse_window_light(void) { return false; }

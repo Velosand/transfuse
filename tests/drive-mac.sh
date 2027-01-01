@@ -128,7 +128,7 @@ was=$(hand layout); hand switch; sleep 1
 [ "$(hand layout)" != "$was" ] || fail 'switching the keyboard layout with Command-Space'
 hand layout ABC; sleep 1
 click 302 66; click 300 134      # POST, from the menu
-click 400 116                    # Body
+click 365 116                    # Body
 click 400 300; paste '{"pasted": "日本語 é", "n": 1}'
 key $RETURN cmd; sleep 2
 shot post
@@ -160,12 +160,18 @@ middle -288 41; shot shared-ticked; middle 277 -69; sleep 1; shot shared-added
 grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click $((width - 90)) 26; shot envs; click $((width - 90)) 121; sleep .5   # The Prod environment
 [ "$(cat "$box/.environment")" = Prod ] || fail 'switching the environment'
-click $((width < 1100 ? 475 : 516)) 116; shot variables
+click $((width < 1100 ? 437 : 461)) 116; shot variables
 click $((width - 90)) 26; click $((width - 90)) 91; sleep .5               # and Local again
 pick "$here/bru/bruno.json" bru
 [ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'
 pick "$here/postman-backup.zip" backup
 [ -f "$box/Billing/Pay.http" ] && grep -q 'GET {{host}}/users' "$box/Shop 2/Users/List.http" || fail 'importing a Postman backup'
+
+click 79 56; click 720 66; paste 'localhost:8765/x'
+click $((width < 1100 ? 535 : 580)) 116; click 400 300; paste 'pm.request.headers.add({ key: "X-Script", value: "from-script" });'; shot scripts
+click 395 153; click 400 300; paste 'pm.test("the reply has our header", () => pm.expect(pm.response.text()).to.include("from-script"));'
+key $RETURN cmd; sleep 2; shot scripts-sent
+reply | grep -q from-script || fail 'running a script'
 
 click 720 66; key $END; paste '?changed=1'
 key $Q cmd; sleep 2

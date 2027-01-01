@@ -108,7 +108,7 @@ if (!(Expect 'eyJ1c2VycyI6')) { Fail 'showing a reply as Base64' }
 Click 80 28                      # New request
 Click 600 66; Keys 'wrong.test'; Drag 800 66 340; Shot dragged; Keys 'localhost:8765/x'   # Dragging over the address selects it
 Click 300 66; Click 300 134      # POST, from the menu
-Click 382 116                    # Body
+Click 368 116                    # Body
 $word = -join [char[]](0x65E5, 0x672C, 0x8A9E, 0x20, 0xE9)
 Set-Clipboard "{`"pasted`": `"$word`", `"n`": 1}"
 Click 400 300; Keys '^v'; Keys ' '
@@ -119,10 +119,10 @@ if (!(Expect $word)) { Fail 'pasting a body' }
 
 Click 80 28                      # A request that signs in through the browser
 Click 600 66; Keys 'localhost:8765/mine'
-Click 326 116                    # Headers
+Click 318 116                    # Headers
 Set-Clipboard 'Authorization: OAuth2 grant=authorization_code token_url=http://localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me'
 Click 400 300; Keys '^v'
-Click 428 116; Shot auth         # Auth
+Click 408 116; Shot auth         # Auth
 Click 600 66; Keys '{ENTER}'
 [void](WaitFor { Test-Path "$box\.tokens" })
 Sent 'GET /mine'
@@ -139,13 +139,13 @@ Click 609 116                    # Reply
 Click 80 28                      # A form with a file
 Click 600 66; Keys 'localhost:8765/upload'
 Click 300 66; Click 300 134      # POST
-Click 382 116; Click 400 156; Click 400 252   # Body, Form with files
+Click 368 116; Click 400 156; Click 400 252   # Body, Form with files
 Set-Content -NoNewline -Encoding utf8 "$HOME\my file.txt" 'inside the file'
 Click 510 196; Pick "$HOME\my file.txt" upload; Start-Sleep -Milliseconds 500
 Click 600 66; Keys '{ENTER}'; Sent 'POST /upload'
 Shot uploaded
 if (!(Expect 'inside the file' 'my file.txt')) { Fail 'uploading a file' }
-Click 267 116; Click 300 156; Keys 'q'; Click 430 156; Keys 'a b'   # Query
+Click 265 116; Click 300 156; Keys 'q'; Click 430 156; Keys 'a b'   # Query
 Shot query
 if (!(WaitFor { Get-ChildItem $box -Recurse -Filter *.http | Select-String -Quiet -SimpleMatch '/upload?q=a%20b' })) { Fail 'changing the query' }
 
@@ -158,7 +158,7 @@ if (!(Expect '"X-A": "yes"' '{\"a\":\n 1}')) { Fail 'pasting a curl command' }
 Click 80 28; Click 600 66         # Other languages, in the address and in the body. This file has only ASCII, so they are in codes.
 $other = ConvertFrom-Json '["localhost:8765/\u0633\u0644\u0627\u0645/\u062f\u0646\u06cc\u0627?q=\u65e5\u672c", "{\n  \"\u0646\u0627\u0645\": \"\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627 123\",\n  \"mixed\": \"name: \u0633\u0644\u0627\u0645 (\u062e\u0648\u0628), ok\",\n  \"\u05e2\u05d1\u05e8\u05d9\u05ea\": \"\u05e9\u05dc\u05d5\u05dd\",\n  \"\u65e5\u672c\u8a9e\": \"\ud55c\uad6d\uc5b4 \u4e2d\u6587\",\n  \"\u0939\u093f\u0928\u094d\u0926\u0940\": \"\u0928\u092e\u0938\u094d\u0924\u0947\", \"\u0e44\u0e17\u0e22\": \"\u0e2a\u0e27\u0e31\u0e2a\u0e14\u0e35\"\n}", "\u0633\u0644\u0627\u0645 \u062f\u0646\u06cc\u0627 123", "\u0928\u092e\u0938\u094d\u0924\u0947"]'
 Set-Clipboard $other[0]; Keys '^v'
-Click 300 66; Click 300 134; Click 382 116   # POST, Body
+Click 300 66; Click 300 134; Click 368 116   # POST, Body
 Set-Clipboard $other[1]; Click 400 300; Keys '^v'; Keys '^{ENTER}'
 Sent 'POST /%D8%B3%D9%84%D8%A7%D9%85/%D8%AF%D9%86%DB%8C%D8%A7?q=%E6%97%A5%E6%9C%AC'
 Shot languages
@@ -174,16 +174,16 @@ if (!(WaitFor { (curl.exe -s localhost:8765/seen).Contains('WS 8') })) { Fail 'c
 if (!(Expect '  Closed')) { Fail 'showing that a WebSocket is closed' }
 
 Click 80 28; Click 600 66; Keys 'grpc://localhost:8771'   # gRPC: finds the methods, takes the first and calls it
-Click 335 116; Click 300 152; Start-Sleep 3; Shot grpc-menu; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
+Click 327 116; Click 300 152; Start-Sleep 3; Shot grpc-menu; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
 Shot grpc
 if (!(Expect '"all": {' '"maybe": 0')) { Fail 'calling a gRPC method' }
-Click 80 28; Click 600 66; Keys 'grpc://localhost:8771/shop.Orders/Chat'; Set-Clipboard '{"text": "hi"}'; Click 335 116; Click 400 300; Keys '^v'; Keys '^{ENTER}'; Start-Sleep 3; Click 960 66
+Click 80 28; Click 600 66; Keys 'grpc://localhost:8771/shop.Orders/Chat'; Set-Clipboard '{"text": "hi"}'; Click 327 116; Click 400 300; Keys '^v'; Keys '^{ENTER}'; Start-Sleep 3; Click 960 66
 if (!(Expect '> {"text": "hi"}' '"got hi"' '  0 OK')) { Fail 'using a gRPC stream' }
 Shot grpc-stream
 Click 80 28; Click 600 66; Keys 'grpcs://demo.connectrpc.com/connectrpc.eliza.v1.ElizaService/Say'; Keys '{ENTER}'; Start-Sleep 3
 Shot grpc-encrypted
 if (!(Expect '"sentence": "')) { Fail 'calling a gRPC method with encryption' }
-Click 80 28; Click 600 66; Keys 'grpc://localhost:8774'; Click 335 116; Click 400 152   # A server that needs its .proto file
+Click 80 28; Click 600 66; Keys 'grpc://localhost:8774'; Click 327 116; Click 400 152   # A server that needs its .proto file
 Pick "$PSScriptRoot\grpc\shop.proto" proto; Start-Sleep 1; Shot proto; Keys '{DOWN}'; Keys '{ENTER}'; Click 960 66; Start-Sleep 2
 if (!(Expect '"all": {' '"maybe": 0')) { Fail 'using a .proto file' }
 # What carries that connection says no to these, and why.
@@ -234,7 +234,7 @@ Start-Sleep -Milliseconds 500; Shot shared-offer; Click 216 375; Start-Sleep -Mi
 if (!(WaitFor { (Get-Content -Raw "$box\.history").Contains('Ping/Ping') })) { Fail 'adding the history from a shared file' }
 Click 930 26; Shot envs; Click 930 121   # The Prod environment
 if (!(WaitFor { (Get-Content "$box\.environment") -eq 'Prod' })) { Fail 'switching the environment' }
-Click 486 116; Shot variables
+Click 446 116; Shot variables
 Click 930 26; Click 930 91               # and Local again
 
 Import bru\bruno.json bru 'Old\Old ping.http'

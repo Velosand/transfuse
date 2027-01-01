@@ -89,6 +89,9 @@ jobs:
           nohup python3 tests/server.py >/dev/null 2>&1 &
           nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
           for port in 8765 8771 8772 8773 8774; do until (exec 3<>"/dev/tcp/localhost/$port") 2>/dev/null; do sleep .2; done; done
+          mkdir -p build
+          CC=/usr/lib/llvm-19/bin/clang sh tools/engine.sh build/transfuse-scripts
+          python3 tests/scripts.py build/transfuse-scripts
           TRANSFUSE_LIVE=1 TRANSFUSE_WSS=1 TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
       - name: Build
         if: matrix.part == 'app'
@@ -100,6 +103,7 @@ jobs:
           export OVERLAY
           BLOOD_CC=/usr/lib/llvm-19/bin/clang-small blood build transfuse.app.main --opt z --lto full --strip-blame -o build/transfuse/transfuse
           strip build/transfuse/transfuse
+          CC=/usr/lib/llvm-19/bin/clang sh tools/engine.sh build/transfuse/transfuse-scripts
           cp /usr/local/lib/libwgpu_native.so build/transfuse/
           patchelf --set-rpath '$ORIGIN' build/transfuse/transfuse
           cp LICENSE.md THIRD-PARTY-NOTICES.md build/transfuse/
@@ -179,6 +183,12 @@ jobs:
           path: ${{ runner.temp }}/pkgs
           key: pkgs-${{ runner.os }}-0.0.25-${{ hashFiles('package.lock') }}
       - run: blood pkg fetch
+      - name: Build what runs scripts
+        shell: bash
+        run: |
+          mkdir -p build
+          sh tools/engine.sh build/transfuse-scripts.exe
+          python tests/scripts.py build/transfuse-scripts.exe
       - name: Test, with a real server
         if: matrix.part == 'test'
         run: |
@@ -194,7 +204,6 @@ jobs:
       - name: Build
         if: matrix.part == 'app'
         run: |
-          mkdir build
           # `--lto full` asks for these two functions, and for what unpacks the shaders, once it is too late to find them.
           $env:LINK = '/INCLUDE:__truncsfhf2 /INCLUDE:__extendhfsf2 cabinet.lib'
           # The same as tools/clang.sh, in a file that clang always reads: C code for size, packed shaders and the text of all languages.
@@ -206,7 +215,7 @@ jobs:
           clang --version
           blood build transfuse.app.main --opt z --lto full --strip-blame -o build/Transfuse.exe
           if ($LASTEXITCODE) { exit 1 }
-          Compress-Archive build/Transfuse.exe, LICENSE.md, THIRD-PARTY-NOTICES.md build/transfuse-windows-x86_64.zip
+          Compress-Archive build/Transfuse.exe, build/transfuse-scripts.exe, LICENSE.md, THIRD-PARTY-NOTICES.md build/transfuse-windows-x86_64.zip
           curl.exe -fsSL --retry 5 -o "$env:RUNNER_TEMP\nsis.zip" https://downloads.sourceforge.net/project/nsis/NSIS%203/3.13/nsis-3.13.zip
           if ((Get-FileHash "$env:RUNNER_TEMP\nsis.zip").Hash -ne 'ba63dffc4410ee89193e1cb5a41989991bd77c61068da17e3156d136b7b0b3d8') { throw 'Wrong checksum' }
           Expand-Archive "$env:RUNNER_TEMP\nsis.zip" "$env:RUNNER_TEMP\nsis"
@@ -324,7 +333,8 @@ jobs:
           DEVELOPER_DIR: /Applications/Xcode_16.2.app
         run: |
           sh tools/bundle.sh
-          ls -l build/Transfuse.app/Contents/MacOS/transfuse
+          ls -l build/Transfuse.app/Contents/MacOS
+          python3 tests/scripts.py build/Transfuse.app/Contents/MacOS/transfuse-scripts
           mkdir build/zip
           cp -R build/Transfuse.app LICENSE.md THIRD-PARTY-NOTICES.md build/zip/
           ditto --norsrc -c -k build/zip build/transfuse-mac-arm64.zip
@@ -365,6 +375,7 @@ jobs:
           (cd tests/grpc && go version && time go build -o /dev/null .)
           nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
           for i in $(seq 60); do curl -sS -m 5 localhost:8765/seen && break; sleep 1; done
+          python3 tests/scripts.py build/Transfuse.app/Contents/MacOS/transfuse-scripts
           python3 tests/mcp.py build/Transfuse.app/Contents/MacOS/transfuse
           python3 tests/cli.py build/Transfuse.app/Contents/MacOS/transfuse
           bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"

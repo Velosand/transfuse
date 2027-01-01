@@ -32,6 +32,7 @@ cp assets/transfuse.icns "$app/Contents/Resources/transfuse.icns"
 blood build transfuse.app.main --opt z --lto "$lto" --strip-blame --target "$target" -o "$app/Contents/MacOS/transfuse"
 # macOS finds the system's functions by the names in another table. Only debuggers read the ones this removes.
 strip -N "$app/Contents/MacOS/transfuse"
+CC=${BLOOD_CC:-clang} sh tools/engine.sh "$app/Contents/MacOS/transfuse-scripts" -target "$target"
 cat > "$app/Contents/Info.plist" <<'P'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -49,5 +50,6 @@ P
 # Apple silicon has pages of 16 KB, so one checksum for each of those is enough.
 page=16384
 [ "${1:-}" != intel ] || page=4096
+codesign --force --pagesize "$page" --sign - "$app/Contents/MacOS/transfuse-scripts"
 codesign --force --pagesize "$page" --sign - "$app"
 du -sk "$app"

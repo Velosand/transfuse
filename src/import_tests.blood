@@ -43,7 +43,7 @@ test "a Postman collection becomes saved requests" {
         assert r[3].request.headers == "# query: z%20z=1\nContent-Type: multipart/form-data" && r[3].request.body == "t=\"@x\"\nf=@\n# o=1"
         assert r[4].request.body == "{\"query\": \"{ a(b: \\\"c\\\") }\", \"variables\": {}}"
         assert r[5].request == Request { url: "b.test" }
-        assert std.text.join(got.notes, "\n") == "Shop/Users/Get one: scripts were left out\n{{x}} has no value. Add it under Variables.\nShop/Form 2: choose the file for f again, under Body. It was /h/a.png\nShop/Graph: the OAuth 2.0 sign-in has no token address"
+        assert std.text.join(got.notes, "\n") == "{{x}} has no value. Add it under Variables.\nShop/Form 2: choose the file for f again, under Body. It was /h/a.png\nShop/Graph: the OAuth 2.0 sign-in has no token address\nShop: its scripts are off. Read them in the Scripts tab of a request, and turn them on there"
         assert got.vars.len() == 1 && got.vars[0].0 == "Shop" && pairs_text(got.vars[0].1) == "base=https://{{host}}/v1\nhost=shop.test\ntoken=t1\n"
     }
 }

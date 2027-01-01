@@ -52,6 +52,7 @@ Section
   !insertmacro CLOSED
   SetOutPath "$INSTDIR"
   File "..\build\Transfuse.exe"
+  File "..\build\transfuse-scripts.exe"
   File "..\LICENSE.md"
   File "..\THIRD-PARTY-NOTICES.md"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -74,6 +75,7 @@ SectionEnd
 Section "Uninstall"
   !insertmacro CLOSED
   Delete "$INSTDIR\Transfuse.exe"
+  Delete "$INSTDIR\transfuse-scripts.exe"
   Delete "$INSTDIR\LICENSE.md"
   Delete "$INSTDIR\THIRD-PARTY-NOTICES.md"
   Delete "$INSTDIR\Uninstall.exe"

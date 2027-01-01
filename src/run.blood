@@ -15,6 +15,7 @@ pub const USAGE: str = """
     Options of run:
       --env NAME     the environment to use, instead of the one chosen in the window
       --data FILE    run once for each row of a CSV or JSON file
+      --scripts      run the scripts of the requests, also ones that are off in the window
       --bail         stop after the first request that fails
       --report FILE  save the results, as .xml (JUnit) or .json
       --dir PATH     the folder with the requests, instead of ~/Transfuse
@@ -52,6 +53,7 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     let data = ""
     let port = ""
     let bail = false
+    let scripts = false
     let report = ""
     let i: u64 = 0
     while i < words.len() {
@@ -64,6 +66,7 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
             i += 1
             continue
         }
+        if words[i] == "--scripts" && !mock { scripts = true; i += 1; continue }
         if words[i] == "--bail" && !mock { bail = true; i += 1; continue }
         if word != "--env" && word != "--dir" && word != (if mock { "--port" } else { "--data" }) && (mock || word != "--report") { return wrong("There is no option $word.") }
         let value = words[i][std.num.min(eq + 1, words[i].len())..words[i].len()].clone()
@@ -101,13 +104,15 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     let rows: Vec<Vec<Pair>> = [[]]
     if !data.is_empty() { match read_data(data) { .Ok(got) => rows = move got, .Err(why) => return wrong(why) } }
 
-    let first = Carry { env: used.clone(), exe: .Some(exe.clone()) }
+    let first = Carry { env: used.clone(), exe: .Some(exe.clone()), any_script: scripts }
     let done: Vec<Ran> = []
     let sent: u64 = 0
     let bad: u64 = 0
     let stop = false
     for i in 0..rows.len() {
         let carry = first.with_row(rows[i])
+        carry.row_at = i
+        carry.rows = rows.len()
         let over = stop
         for k in 0..names.len() {
             for s in list {
@@ -118,6 +123,8 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
                 sent += 1
                 if !r.well { bad += 1; stop = stop || bail }
                 say(printable("${if r.well { "ok  " } else { "FAIL" }}  ${if data.is_empty() { "" } else { "row ${i + 1}  " }}${r.line()}"))
+                // A script can send something that the folder doesn't show.
+                for line in carry.log { if line.starts_with(SENT_BY) { say(printable("      $line")) } }
                 done.push(r)
             }
         }
@@ -229,7 +236,7 @@ priv fn run_one(folder: str, s: Saved, mut carry: Carry) -> Ran needs { Keys, st
     if rpc && split_rpc(url).1.split("/").len() < 3 { return Ran { name: s.name.clone(), shown: "---", method, more: "The address has no method. Choose one in the Message tab." } }
     match send_own(folder, s.name, s.request, WAIT_MS, mut carry) {
         .Ok(r) => {
-            let more = if carry.miss.is_empty() { carry.passed() } else { std.text.join(carry.miss, " ") }
+            let more = if carry.miss.is_empty() { carry.passed() } else { std.text.join(carry.miss, " ").replace(SCRIPTS_OFF, "The scripts of this request didn't run. Use --scripts, or turn them on in the window.") }
             Ran { name: s.name.clone(), well: carry.well(r.status), shown: status_of(r), method, micros: r.micros, more }
         }
         .Err(why) => {

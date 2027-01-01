@@ -44,7 +44,7 @@ key 36 return
 wait .5
 mark $home/typed
 click 79 56
-click 588 116
+click 524 116
 click 400 190
 type status is 200
 click 400 224

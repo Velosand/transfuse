@@ -42,8 +42,10 @@ priv fn finish(mut s: App) needs { transfuse.Keys, std.sys.Fs, std.sys.Process, 
     defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
     let sign: Option<transfuse.SignIn> = .None
     defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+    let acts: Option<transfuse.Play> = .None
+    defer if move acts is .Some(p) { transfuse.Play.drop(move p) }
     let end = transfuse.now_ms() + 20_000
-    while (s.sending || s.run.on) && transfuse.now_ms() < end { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+    while (s.sending || s.run.on) && transfuse.now_ms() < end { let _ = perform(mut s, mut acts); let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
 }
 
 priv fn box(name: str) -> str needs { std.sys.Env } { std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", name) }
@@ -265,5 +267,84 @@ test "a reply in another encoding can be shown in every way" {
         }
         assert !exchange(mut s, mut wire, mut sign)
         clean(dir)
+    }
+}
+
+test "scripts are typed in their tab and run in the window" {
+    provide { std.sys.Host, transfuse.Keys } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-window-scripts")
+        let _ = try std.sys.Fs.remove_tree(dir)
+        let s = App.start(dir)
+        s.carry.exe = .Some("build/transfuse")
+        s.name = "S/A"
+        tell(mut s, .Url("127.0.0.1:8765/x"))
+        tell(mut s, .Tab(.Before))
+        tell(mut s, .Act { which: .Before, act: .Insert { text: "pm.request.url.query.add({key: 'n', value: '1'}); console.log('hello')" }, pane: transfuse.Pane {} })
+        tell(mut s, .Tab(.After))
+        tell(mut s, .Act { which: .After, act: .Insert { text: "pm.test('one', () => pm.expect(pm.response.text()).to.include('n=1')); pm.environment.set('v', 'w')" }, pane: transfuse.Pane {} })
+        // Whoever types the first script doesn't have to turn it on.
+        tell(mut s, .Send)
+        assert s.sending && s.due is .Some(_) && s.may_run == .Some(true)
+        finish(mut s)
+        assert s.result is .Some(r) && r.status == 200 && s.carry.passed() == "1 test passed"
+        assert s.sent.text.starts_with("GET /x?n=1 HTTP/1.1\n") && s.sent.text.ends_with("What the scripts wrote:\nhello")
+        // The request itself stays as it was.
+        assert s.url == "127.0.0.1:8765/x" && s.saved[0].request.after == s.after.text && !s.previous_reply()
+        assert send_to(mut s, "127.0.0.1:8765/x?{{v}}") == 200 && s.sent.text.starts_with("GET /x?w&n=1 HTTP/1.1\n")
+        // A mistake says so in place of a reply.
+        tell(mut s, .Tab(.Before))
+        tell(mut s, .Act { which: .Before, act: .Insert { text: "\nnope()\n" }, pane: transfuse.Pane {} })
+        assert send_to(mut s, "127.0.0.1:8765/x") == 0 && s.result is .Some(r) && r.error.contains("The script, line 2: ReferenceError") && !s.sending
+        // The window goes on while a request of a script is on its way, and can stop it.
+        s.before = transfuse.Code.of("await pm.sendRequest('http://127.0.0.1:8765/events/forever'); pm.variables.set('done', 1)", "js", true)
+        s.dirty = true
+        tell(mut s, .Send)
+        let acts: Option<transfuse.Play> = .None
+        defer if move acts is .Some(p) { transfuse.Play.drop(move p) }
+        let longest: u64 = 0
+        let end = transfuse.now_ms() + 300
+        while transfuse.now_ms() < end { let was = transfuse.now_ms(); let _ = perform(mut s, mut acts); longest = std.num.max(longest, transfuse.now_ms() - was) }
+        assert s.sending && acts is .Some(_) && longest < 100
+        tell(mut s, .Cancel)
+        assert !perform(mut s, mut acts) && acts is .None && !s.sending && s.due is .None
+        // A reply that is there stays when only its script is stopped.
+        s.before = transfuse.Code { lang: "js" }
+        s.after = transfuse.Code.of("await pm.sendRequest('http://127.0.0.1:8765/events/forever')", "js", true)
+        s.dirty = true
+        tell(mut s, .Send)
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let sign: Option<transfuse.SignIn> = .None
+        defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
+        let end = transfuse.now_ms() + 10_000
+        while s.late is .None && transfuse.now_ms() < end { let _ = exchange(mut s, mut wire, mut sign); std.sys.Clock.sleep(std.time.millis(1)) }
+        let _ = perform(mut s, mut acts)
+        assert acts is .Some(_) && s.sending
+        tell(mut s, .Cancel)
+        assert !s.sending && s.result is .Some(r) && r.status == 200 && s.raw is .Some(_) && s.carry.miss == ["You stopped the script."]
+        assert !perform(mut s, mut acts) && acts is .None
+        // Off is off.
+        tell(mut s, .LetScripts(false))
+        assert send_to(mut s, "127.0.0.1:8765/x") == 200 && s.carry.checks.is_empty() && s.carry.miss.is_empty()
+        // A run uses them too, also with the rows of a file.
+        transfuse.save(dir, "R/1", transfuse.Request { url: "127.0.0.1:8765/x", before: "pm.request.url.query.add({key: 'q', value: pm.iterationData.get('q')})", after: "pm.test('q', () => pm.expect(pm.response.text()).to.include('q=a'))" })?
+        let _ = transfuse.let_run(dir, "R", .Some(true))
+        let data = std.path.join(dir, "rows.csv")
+        transfuse.replace_file(data, "q\na\nb\n")?
+        s = App.start(dir)
+        s.carry.exe = .Some("build/transfuse")
+        tell(mut s, .Run("R"))
+        s.wants = .Some(.Data)
+        s.picked(data)
+        tell(mut s, .StartRun)
+        finish(mut s)
+        assert s.run.sent == 2 && s.run.bad == 1 && s.run.log.text.contains("Row 2: 1 of 1 failed\n    200  GET  R/1  Test failed: q.")
+        // A renamed collection keeps what the user said, and one that comes in from elsewhere starts without it.
+        tell(mut s, .About(.Some("R")))
+        tell(mut s, .AboutName("T"))
+        tell(mut s, .AboutKeep)
+        assert transfuse.may_run(dir, "T") == .Some(true) && transfuse.may_run(dir, "R") is .None
+        std.sys.Fs.remove_tree(dir)?
     }
 }

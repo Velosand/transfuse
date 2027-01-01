@@ -1587,3 +1587,58 @@ test "secrets in an environment are kept private, and someone else can fill them
         assert r.s.vars_at == "Shop/.variables.secrets" && r.s.vars.text == "token=\napi_key=\n" && r.s.blank.is_empty()
     }
 }
+
+test "the tabs of the request have room, and Scripts shows what runs" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "S/1", transfuse.Request { url: "a.test", before: "let a = 1", after: "pm.test('a')" })?
+        transfuse.save("/box", "S/2", transfuse.Request { url: "a.test" })?
+        let bar = root_id().child("main").child("panes").child("ask").child("bar")
+        for wide in [0.1f32, 0.34, 0.37, 0.42, 0.5] {
+            let r = rig()
+            r.s.layout = transfuse.Layout { split: wide }
+            r.w.invalidate()
+            r.frame()
+            let .Some(all) = r.w.rect_of(bar) else { assert false; return }
+            let .Some(last) = r.w.rect_of(bar.child("scripts")) else { assert false; return }
+            assert last.x + last.w + 8.0 <= all.x + all.w
+        }
+        let r = rig()
+        tell(mut r.s, .Open(0))
+        r.w.invalidate()
+        r.frame()
+        r.tab("scripts")
+        let pane = root_id().child("main").child("panes").child("ask").child("scripts")
+        assert r.s.ask is .Before && r.has(pane.child("code"))
+        // It came from elsewhere, so it is off until the user says so.
+        assert r.s.may_run is .None && r.press(pane.child("which").child("let")) && r.s.may_run == .Some(true)
+        assert r.press(pane.child("which").child("let")) && r.s.may_run == .Some(false)
+        assert r.press(pane.child("which").child("after")) && r.s.ask is .After
+        tell(mut r.s, .LookIn)
+        r.s.finder.set("pm")
+        tell(mut r.s, .Jump { back: false })
+        r.w.invalidate()
+        r.frame()
+        assert r.s.after.selected() == "pm"
+        // A request without scripts beside it says so too, and can be changed with the keys.
+        tell(mut r.s, .Open(1))
+        r.w.invalidate()
+        r.frame()
+        r.tab("scripts")
+        assert r.press(pane.child("code"))
+        r.type_text("x")
+        assert r.s.before.text == "x"
+        // Both scripts take every key that edits.
+        for (key, which) in [("before", Which.Before), ("after", Which.After)] {
+            assert r.press(pane.child("which").child(key)) && r.press(pane.child("code"))
+            r.does(.Key { key: .Char { ch: 'a' }, mods: ui.Mods { cmd: true } })
+            r.type_text("x")
+            r.does(.Key { key: .Enter })
+            r.does(.Key { key: .Char { ch: 'v' }, mods: ui.Mods { cmd: true } })
+            let cmds = ui.Cmds.new<Msg>()
+            r.s.paste("y", mut cmds)
+            assert r.s.code(which).text == "x\ny"
+            r.does(.Key { key: .Char { ch: 'z' }, mods: ui.Mods { cmd: true } })
+            assert r.s.code(which).text != "x\ny"
+        }
+    }
+}

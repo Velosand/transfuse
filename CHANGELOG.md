@@ -2,6 +2,12 @@
 
 ## 2027-01-01
 
+Transfuse 0.30.0 runs scripts before and after a request.
+
+### Added
+
+- **0.30.0:** Scripts. Open a request, click Scripts, and write JavaScript that runs before it is sent or after its reply. It uses the same `pm` commands as Postman, such as `pm.test`, `pm.expect` and `pm.environment.set`, so you can sign a request or test a reply. Scripts come along in an import from Postman, and stay off until you read them and turn them on for that collection. A script can send another request with `pm.sendRequest`, for example to sign in first, and encrypt with `CryptoJS.AES`. The app lists every request that a script sends. Scripts can't open files. They also run in folders and in `transfuse run`. Packages such as `lodash` aren't there yet. Before, scripts were left out of an import, and a reply could only be tested with checks.
+
 ### Fixed
 
 - **0.30.0:** A password or token after the `#` of an address, such as `#access_token=...`, is hidden from AI tools, and an import moves it to the private file. Before, it stayed in the request file and AI tools could read it. An import also keeps the part after `#` when there is a token before it. Before, that part went into the private file with the token. Thanks to h4sec.

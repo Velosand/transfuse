@@ -184,22 +184,25 @@ priv fn missed(c: Carry) -> str {
 
 /// Sends a saved request with its sign-in and the values of the environment of `carry`, saves what its rules find and does its checks.
 priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carry) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
-    let asked = ""
-    let got = send_filled(folder, title, r, most, carry, mut asked)
+    carry.start()
+    let asked = Request {}
+    let got: Result<Reply, str> = match carry.before(folder, title, r) { .Ok(now) => send_filled(folder, title, now, most, carry, mut asked), .Err(why) => .Err("Not sent. $why") }
     let none = Reply {}
     let reply = if got is .Ok(reply) { reply } else { none }
     carry.take(rules_in(r.headers), reply)
-    carry.judge(r.headers, asked, reply)
+    carry.judge(r.headers, asked.headers, reply)
+    carry.after(folder, title, r, asked, reply)
     got
 }
 
-priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry, mut asked: str) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
+priv fn send_filled(folder: str, title: str, r: Request, most: u64, carry: Carry, mut asked: Request) -> Result<Reply, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock, std.sys.Net, std.sys.Random } {
     let env = carry.env.clone()
-    let (full, missing) = filled_with(folder, title, env, carry.vals, r)
-    asked = full.headers.clone()
+    let (full, missing) = filled_with(folder, title, env, carry.all_vals(), r)
+    asked = full.clone()
     if missing is .Some(name) { return .Err("Not sent. {{$name}} has no value${if env.is_empty() { "" } else { " in the $env environment" }}. The user has to add it in Transfuse, under Variables.") }
     if full.lost_file() is .Some(why) { return .Err("Not sent. $why") }
     let full = full.made()
+    asked = full.clone()
     let (ready, want) = signed(folder, full, now_s())
     if want is .Some(want) {
         if sign_in_now(folder, want) is .Some(why) { return .Err("Not sent. $why") }

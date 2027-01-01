@@ -15,6 +15,9 @@ pub struct Request {
     upload: Option<str> = .None
     /// What a mock server answers. It isn't sent.
     example: Option<Example> = .None
+    /// The scripts that run before it is sent and after its reply came.
+    before: str = ""
+    after: str = ""
 }
 
 /// The file's text: the method and address, the headers, a blank line and the body.
@@ -26,6 +29,8 @@ pub fn Request.to_file(r: Request) -> str {
             out.push("\n")
         }
     }
+    out.push(script_lines(BEFORE, r.before))
+    out.push(script_lines(AFTER, r.after))
     if r.example is .Some(e) { out.push(e.lines()) }
     out.push("\n")
     out.push(r.body)
@@ -37,6 +42,9 @@ pub fn Request.from_file(text: str) -> Request {
     let at: u64 = 0
     let first = true
     let text_of_example = ""
+    let (before, after): (Vec<str>, Vec<str>) = ([], [])
+    // What the lines that start with `# |` belong to.
+    let part = ""
     let rows: u64 = 0
     while at < text.len() {
         let end = text.find_from("\n", at) ?? text.len()
@@ -57,8 +65,14 @@ pub fn Request.from_file(text: str) -> Request {
             break
         } else if example_on(line) is .Some(e) {
             r.example = .Some(e)
+            part = line
             rows = 0
-        } else if r.example is .Some(_) && (line == "# |" || line.starts_with("# | ")) {
+        } else if line == BEFORE || line == AFTER {
+            part = line
+        } else if !part.is_empty() && (line == "# |" || line.starts_with("# | ")) {
+            let one = line[std.num.min(4, line.len())..line.len()].clone()
+            if part == BEFORE { before.push(one); continue }
+            if part == AFTER { after.push(one); continue }
             if rows > 0 { text_of_example.push("\n") }
             text_of_example.push(line[std.num.min(4, line.len())..line.len()])
             rows += 1
@@ -67,6 +81,8 @@ pub fn Request.from_file(text: str) -> Request {
             r.headers.push(line)
         }
     }
+    r.before = std.text.join(before, "\n")
+    r.after = std.text.join(after, "\n")
     if r.example is .Some(e) { let e = e.clone(); e.body = move text_of_example; r.example = .Some(move e) }
     r
 }

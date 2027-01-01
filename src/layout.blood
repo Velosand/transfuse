@@ -13,7 +13,7 @@ pub const WINDOW_H: f32 = 460.0
 
 priv const SIDE_MIN: f32 = 210.0
 priv const SIDE_MAX: f32 = 480.0
-/// The six tabs of the request need this much, and the reply needs its four and the status.
+/// The seven tabs of the request need this much, and the reply needs its four and the status.
 priv const ASK_MIN: f32 = 346.0
 priv const ANSWER_MIN: f32 = 263.0
 

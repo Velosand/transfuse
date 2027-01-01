@@ -11,7 +11,7 @@ root=$work/deb
 
 mkdir -p "$root/DEBIAN" "$root/usr/bin" "$root/usr/lib/transfuse" "$root/usr/share/applications" \
   "$root/usr/share/icons/hicolor/256x256/apps" "$root/usr/share/doc/transfuse"
-cp build/transfuse/transfuse build/transfuse/libwgpu_native.so "$root/usr/lib/transfuse/"
+cp build/transfuse/transfuse build/transfuse/transfuse-scripts build/transfuse/libwgpu_native.so "$root/usr/lib/transfuse/"
 ln -s ../lib/transfuse/transfuse "$root/usr/bin/transfuse"
 cp assets/transfuse.png "$root/usr/share/icons/hicolor/256x256/apps/"
 cp THIRD-PARTY-NOTICES.md "$root/usr/share/doc/transfuse/"

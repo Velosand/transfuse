@@ -62,6 +62,11 @@ bad, text = use("send_request", url="localhost:8765/big")
 assert not bad and len(text) < 110_000 and "left out" in text
 assert use("send_request", url="localhost:1/x")[0]
 assert use("save_request", name="New", url="a.test", headers={"A": "b"}) == (False, 'Saved as "New".')
+# An AI tool can't add a script, because only the user turns scripts on.
+use("save_request", name="Sly", url="a.test\n# @before\n# | 1", headers={"# @before\n# | 1": "2\r\n# @after\n# | 3", "# @after": ""})
+with open(os.path.join(box, "Sly.http")) as f:
+    assert not {"# @before", "# @after"} & set(f.read().splitlines())
+os.remove(os.path.join(box, "Sly.http"))
 assert os.path.exists(os.path.join(box, "New.http"))
 os.mkdir(os.path.join(box, "Shop"))
 # With the mark that Windows PowerShell puts in front of UTF-8.

@@ -1,0 +1,427 @@
+/// Scripts that run before a request is sent and after its reply came, with the `pm` of Postman.
+/// A folder can have some for all its requests, in `.before.js` and `.after.js`. They run before the ones of the request.
+/// A program beside this app runs them, see engine/. It can't open files or connections, so this app sends the requests
+/// of a script, and shows them to the user.
+namespace transfuse
+
+priv const BEFORE: str = "# @before"
+priv const AFTER: str = "# @after"
+priv const BEFORE_FILE: str = ".before.js"
+priv const AFTER_FILE: str = ".after.js"
+/// Which collections may run theirs. See `may_run`.
+priv const ALLOWED: str = ".scripts"
+priv const ENGINE: str = "transfuse-scripts"
+/// The engine stops by itself after 2 seconds of work. This also ends one that waits.
+priv const SCRIPT_MS: u64 = 8_000
+/// How long one request of a script can take, and how many a script can send.
+priv const ASK_MS: u64 = 60_000
+priv const ASKS_MAX: u64 = 50
+priv const SCRIPT_REPLY_MAX: u64 = 10_000_000
+
+@derive(Eq)
+pub struct Script { name: str, code: str }
+
+/// The lines of a script for the file of a request.
+priv fn script_lines(mark: str, code: str) -> str {
+    if code.trim().is_empty() { return "" }
+    let out = "$mark\n"
+    for line in code.replace("\r\n", "\n").split("\n") { out.push(if line.is_empty() { "# |\n" } else { "# | $line\n" }) }
+    out
+}
+
+/// The script of a folder itself.
+pub fn folder_script(folder: str, dir: str, after: bool) -> str needs { std.sys.Fs } {
+    read_text(std.path.join(folder, join_name(dir, if after { AFTER_FILE } else { BEFORE_FILE }))) ?? ""
+}
+
+/// The folders around a request that have scripts, the outer one first.
+pub fn script_folders(folder: str, name: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for dir in folders_of(name) { if !folder_script(folder, dir, false).trim().is_empty() || !folder_script(folder, dir, true).trim().is_empty() { out.push(dir.clone()) } }
+    out
+}
+
+/// All scripts for one side of a request, in the order in which they run.
+pub fn scripts_for(folder: str, name: str, r: Request, after: bool) -> Vec<Script> needs { std.sys.Fs } {
+    let out: Vec<Script> = []
+    if is_socket(r.url) || is_rpc(r.url) { return out }
+    for dir in folders_of(name) { out.push(Script { name: "The script of the folder $dir", code: folder_script(folder, dir, after) }) }
+    out.push(Script { name: "The script", code: if after { r.after.clone() } else { r.before.clone() } })
+    let some: Vec<Script> = []
+    for s in out { if !s.code.trim().is_empty() { some.push(s.clone()) } }
+    some
+}
+
+pub fn has_scripts(folder: str, name: str, r: Request) -> bool needs { std.sys.Fs } {
+    !scripts_for(folder, name, r, false).is_empty() || !scripts_for(folder, name, r, true).is_empty()
+}
+
+/// The collection that a request or a folder is in. It is empty for a request in the main folder.
+pub fn root_of(name: str) -> str { name[0..(name.find("/") ?? 0)].clone() }
+
+/// Whether any request or folder of a collection has a script.
+pub fn root_has_scripts(folder: str, list: Vec<Saved>, root: str) -> bool needs { std.sys.Fs } {
+    for s in list { if root_of(s.name) == root && has_scripts(folder, s.name, s.request) { return true } }
+    false
+}
+
+/// Whether the scripts of a collection may run, or nothing if the user hasn't said so. The file names the folder that
+/// it is for, so one that comes along with someone else's requests decides nothing.
+pub fn may_run(folder: str, root: str) -> Option<bool> needs { std.sys.Fs } {
+    for (name, on) in allowed(folder) { if name == root { return .Some(on) } }
+    .None
+}
+
+priv fn allowed(folder: str) -> Vec<(str, bool)> needs { std.sys.Fs } {
+    let out: Vec<(str, bool)> = []
+    let first = true
+    for line in (read_text(std.path.join(folder, ALLOWED)) ?? "").lines() {
+        if first { if line != folder { return out }; first = false; continue }
+        if line.starts_with("on ") { out.push((line[3..line.len()].clone(), true)) }
+        if line.starts_with("off ") { out.push((line[4..line.len()].clone(), false)) }
+    }
+    out
+}
+
+/// Notes what the user wants, or forgets it. Says whether that worked.
+pub fn let_run(folder: str, root: str, on: Option<bool>) -> bool needs { std.sys.Fs } {
+    let had = allowed(folder)
+    if on is .None && had.is_empty() { return true }
+    let text = "$folder\n"
+    for (name, was) in had { if name != root { text.push("${if was { "on" } else { "off" }} $name\n") } }
+    if on is .Some(on) { text.push("${if on { "on" } else { "off" }} $root\n") }
+    keep_private(std.path.join(folder, ALLOWED), text)
+}
+
+/// Forgets what the scripts of the last request did.
+pub fn Carry.start(mut c: Carry) {
+    c.local = Map.new<str, str>()
+    c.log = []
+    c.early = []
+}
+
+/// The values from replies and scripts, and the ones that are only for this request.
+pub fn Carry.all_vals(c: Carry) -> Map<str, str> {
+    let out = c.vals.clone()
+    for name in c.local.keys() { if c.local.lookup(name) is .Some(value) { out.insert(name.clone(), "$FROM_REPLY$value") } }
+    out
+}
+
+/// Whether scripts have to run before this request can be sent.
+pub fn Carry.waits(c: Carry, folder: str, name: str, r: Request) -> bool needs { std.sys.Fs } { !scripts_for(folder, name, r, false).is_empty() && c.lets(folder, name) }
+
+/// Starts the scripts for one side of a request. `r` is the request that they see.
+pub fn Carry.begin(c: Carry, folder: str, name: str, r: Request, reply: Option<Reply>, list: Vec<Script>) -> Result<Play, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } { Play.open(c.exe ?? "", c.given(folder, name, r, reply, list)) }
+
+/// Runs the scripts that come before a request. Gives the request as they leave it, or why it can't be sent.
+pub fn Carry.before(mut c: Carry, folder: str, name: str, r: Request) -> Result<Request, str> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if !c.waits(folder, name, r) { return .Ok(r.clone()) }
+    let done = play(c.begin(folder, name, r, .None, scripts_for(folder, name, r, false)), folder)
+    c.before_done(folder, name, r, done)
+}
+
+/// Takes in what the scripts before a request did.
+pub fn Carry.before_done(mut c: Carry, folder: str, name: str, r: Request, done: Played) -> Result<Request, str> needs { std.sys.Fs } {
+    let out = c.played(folder, name, done)?
+    c.early = c.tests(folder, name, out)
+    let why = text_of(out, "error")
+    if !why.is_empty() { return .Err(without_secrets(why, values_for(folder, name, c.env), c.all_vals())) }
+    let new = member(out, "request")
+    if new.is_null() { .Ok(r.clone()) } else { scripted(r, new) }
+}
+
+/// Runs the scripts that come after a reply. `full` is the request that was sent. Goes after `judge`.
+pub fn Carry.after(mut c: Carry, folder: str, name: str, r: Request, full: Request, reply: Reply) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let list = c.scripts_after(folder, name, r, reply)
+    if list.is_empty() { return }
+    let done = play(c.begin(folder, name, full, .Some(reply.clone()), list), folder)
+    c.after_done(folder, name, done)
+}
+
+/// The scripts that have to run after this reply. Also keeps the tests from before the request.
+pub fn Carry.scripts_after(mut c: Carry, folder: str, name: str, r: Request, reply: Reply) -> Vec<Script> needs { std.sys.Fs } {
+    let first = c.early.clone()
+    c.early = []
+    c.add_tests(first)
+    if !c.lets(folder, name) {
+        if may_run(folder, root_of(name)) is .None && has_scripts(folder, name, r) { c.miss.push(SCRIPTS_OFF.clone()) }
+        return []
+    }
+    let list = scripts_for(folder, name, r, true)
+    if list.is_empty() || reply.status == 0 { return [] }
+    if reply.body.len() > SCRIPT_REPLY_MAX { c.miss.push("The script didn't run, because the reply is larger than 10 MB."); return [] }
+    list
+}
+
+/// Takes in what the scripts after a reply did.
+pub fn Carry.after_done(mut c: Carry, folder: str, name: str, done: Played) needs { std.sys.Fs } {
+    match c.played(folder, name, done) {
+        .Err(why) => c.miss.push(why)
+        .Ok(out) => {
+            let tests = c.tests(folder, name, out)
+            c.add_tests(tests)
+            let i: u64 = 0
+            while member(out, "tests").at_view(i) is .Some(t) { if text_of(t, "why").is_empty() && member(t, "status").encode() == "true" { c.expected = true }; i += 1 }
+            let why = text_of(out, "error")
+            if !why.is_empty() { c.miss.push(without_secrets(why, values_for(folder, name, c.env), c.all_vals())) }
+        }
+    }
+}
+
+const SCRIPTS_OFF: str = "The scripts of this request didn't run. Turn them on in the Scripts tab."
+
+priv fn Carry.lets(c: Carry, folder: str, name: str) -> bool needs { std.sys.Fs } { c.any_script || may_run(folder, root_of(name)) == .Some(true) }
+
+priv fn Carry.add_tests(mut c: Carry, list: Vec<Judged>) {
+    for t in list {
+        if !t.why.is_empty() { c.miss.push("Test failed: ${t.text}. ${t.why}") }
+        c.checks.push(t.clone())
+    }
+}
+
+/// How the tests went. A message can have a value in it that nobody should see in a log.
+priv fn Carry.tests(c: Carry, folder: str, name: str, out: std.json.Value) -> Vec<Judged> needs { std.sys.Fs } {
+    let list: Vec<Judged> = []
+    let vars = values_for(folder, name, c.env)
+    let late = c.all_vals()
+    let i: u64 = 0
+    while member(out, "tests").at_view(i) is .Some(t) {
+        list.push(Judged { text: without_secrets(text_of(t, "name"), vars, late), why: without_secrets(text_of(t, "why"), vars, late), scripted: true })
+        i += 1
+    }
+    list
+}
+
+/// Takes over the values that scripts set, what they wrote, and which requests they sent.
+priv fn Carry.played(mut c: Carry, folder: str, name: str, done: Played) -> Result<std.json.Value, str> needs { std.sys.Fs } {
+    let (vars, late) = (values_for(folder, name, c.env), c.all_vals())
+    for line in done.said { c.log.push(without_secrets(line, vars, late)) }
+    let out = done.got.clone()?
+    if member(out, "set") is .Object { keys, values } { for i in 0..keys.len() { if !keys[i].trim().is_empty() { c.vals.insert(keys[i].trim().clone(), "$FROM_REPLY${values[i].as_str() ?? ""}") } } }
+    let i: u64 = 0
+    while member(out, "unset").at_view(i) is .Some(v) { let _ = c.vals.remove(v.as_str() ?? ""); i += 1 }
+    c.local = Map.new<str, str>()
+    if member(out, "local") is .Object { keys, values } { for i in 0..keys.len() { c.local.insert(keys[i].clone(), values[i].as_str() ?? "") } }
+    i = 0
+    while member(out, "log").at_view(i) is .Some(v) { c.log.push(v.as_str() ?? ""); i += 1 }
+    .Ok(out)
+}
+
+/// What pm.js gets to know, as JSON.
+priv fn Carry.given(c: Carry, folder: str, name: str, r: Request, reply: Option<Reply>, list: Vec<Script>) -> str needs { std.sys.Fs } {
+    let scripts: Vec<str> = []
+    for s in list { scripts.push("{\"name\":${json_text(s.name)},\"code\":${json_text(s.code)}}") }
+    let headers: Vec<(str, str)> = []
+    for line in r.headers.lines() { if open_header(line) is .Some(pair) { headers.push(pair) } }
+    let shape = match r.shape() { .Parts => "formdata", .Form => "urlencoded", .Graph => "graphql", .File => "file", _ => "raw" }
+    let came = if reply is .Some(a) { reply_json(a) } else { "null" }
+    let row: Vec<(str, str)> = []
+    for p in c.row { row.push((p.name.clone(), p.value.clone())) }
+    let request = "{\"method\":${json_text(r.method)},\"url\":${json_text(r.url)},\"headers\":${header_json(headers)},\"body\":${json_text(r.body)},\"shape\":\"$shape\"}"
+    "{\"scripts\":[${std.text.join(scripts, ",")}],\"vars\":${object_json(values_with(folder, name, c.env, c.vals))},\"local\":${object_json(c.local)},\"row\":${object_json(map_of(row))},\"row_at\":${c.row_at},\"rows\":${c.rows},\"env\":${json_text(c.env)},\"name\":${json_text(split_name(name).1)},\"id\":${json_text(name)},\"request\":$request,\"response\":$came}"
+}
+
+/// A reply, for pm.js.
+priv fn reply_json(a: Reply) -> str {
+    let heads: Vec<(str, str)> = []
+    let first = ""
+    for line in a.head.replace("\r", "").lines() {
+        let colon = line.find(":") ?? 0
+        if line.starts_with("HTTP/") { first = line.clone(); heads = []; continue }
+        if colon > 0 { heads.push((line[0..colon].trim().clone(), line[colon + 1..line.len()].trim().clone())) }
+    }
+    let words = first.split(" ")
+    let reason = if words.len() > 2 { first[words[0].len() + words[1].len() + 2..first.len()].trim().clone() } else { "" }
+    "{\"status\":${a.status},\"reason\":${json_text(reason)},\"ms\":${a.micros / 1000},\"size\":${a.size()},\"headers\":${header_json(heads)},\"body\":${json_text(std.text.from_utf8_lossy(a.body))}}"
+}
+
+priv fn header_json(list: Vec<(str, str)>) -> str {
+    let out: Vec<str> = []
+    for (name, value) in list { out.push("[${json_text(name)},${json_text(value)}]") }
+    "[${std.text.join(out, ",")}]"
+}
+
+priv fn map_of(list: Vec<(str, str)>) -> Map<str, str> {
+    let out = Map.new<str, str>()
+    for (name, value) in list { out.insert(name.clone(), value.clone()) }
+    out
+}
+
+/// Without the marks of values that are filled in last.
+priv fn object_json(vars: Map<str, str>) -> str {
+    let out: Vec<str> = []
+    for name in vars.keys() { if vars.lookup(name) is .Some(value) { out.push("${json_text(name)}:${json_text(if is_late(value) { value[1..value.len()].clone() } else { value })}") } }
+    "{${std.text.join(out, ",")}}"
+}
+
+/// A header that a script can see and change. The sign-ins that curl does aren't real headers.
+priv fn open_header(line: str) -> Option<(str, str)> {
+    let colon = line.find(":") ?? 0
+    if colon == 0 || line.trim().starts_with("#") || line.trim().starts_with("@") { return .None }
+    if sign_line(line) is .Some((kind, _)) && (kind == .Digest || kind == .Ntlm || kind == .Aws || kind == .OAuth) { return .None }
+    .Some((line[0..colon].trim().clone(), line[colon + 1..line.len()].trim().clone()))
+}
+
+/// The headers that a script wants.
+priv fn script_headers(new: std.json.Value) -> Result<Vec<str>, str> {
+    let lines: Vec<str> = []
+    let i: u64 = 0
+    while member(new, "headers").at_view(i) is .Some(h) {
+        let name = if h.at_view(0) is .Some(v) { v.as_str() ?? "" } else { "" }
+        let value = if h.at_view(1) is .Some(v) { v.as_str() ?? "" } else { "" }
+        i += 1
+        if name.trim().is_empty() || name.contains(":") || name.contains("\n") || name.contains("\r") || name.trim().starts_with("#") || name.trim().starts_with("@") { return .Err("The script added a header with a name that can't be sent.") }
+        lines.push("$name: ${one_line(value)}")
+    }
+    .Ok(lines)
+}
+
+/// A request that a script sends by itself. Every part of it is text, so it can't read a file, or use a sign-in of the app.
+priv fn asked_by_script(new: std.json.Value) -> Result<Request, str> {
+    let method = text_of(new, "method")
+    if !is_method(method) { return .Err("The script chose the method $method, which Transfuse can't send.") }
+    let lines = script_headers(new)?
+    for line in lines { if open_header(line) is .None { return .Err("A request of a script can't use this kind of sign-in.") } }
+    let r = Request { method, url: one_line(text_of(new, "url")).trim().clone(), headers: std.text.join(lines, "\n"), body: text_of(new, "body") }
+    if is_socket(r.url) || is_rpc(r.url) { return .Err("A script can't open a WebSocket or make a gRPC call.") }
+    if r.body.len() > 9_000_000 { return .Err("The body is too large. It can be up to 9 MB.") }
+    .Ok(r)
+}
+
+/// The request as a script left it. It can't make the app read a file, or start something else than an HTTP request.
+priv fn scripted(r: Request, new: std.json.Value) -> Result<Request, str> {
+    let method = text_of(new, "method")
+    if !is_method(method) { return .Err("The script chose the method $method, which Transfuse can't send.") }
+    let lines: Vec<str> = []
+    for line in r.headers.lines() { if open_header(line) is .None { lines.push(line.clone()) } }
+    for line in script_headers(new)? { lines.push(line.clone()) }
+    let out = Request { method, url: one_line(text_of(new, "url")).trim().clone(), headers: std.text.join(lines, "\n"), body: text_of(new, "body"), ..r.clone() }
+    if is_socket(out.url) || is_rpc(out.url) { return .Err("A script can't change a request to a WebSocket or a gRPC call.") }
+    if out.reads_files() && !(r.reads_files() && r.body == out.body && r.shape() == out.shape()) { return .Err("A script can't add a file to a request.") }
+    .Ok(out)
+}
+
+/// Where the program for scripts is, beside this app.
+priv fn engine_path(exe: str) -> str {
+    let end = exe.len()
+    while end > 0 && exe.byte(end - 1) != 47 && exe.byte(end - 1) != 92 { end -= 1 }
+    "${exe[0..end]}$ENGINE${if WINDOWS { ".exe" } else { "" }}"
+}
+
+/// What came of scripts: what the engine says about them, and a line for each request that they sent.
+/// If the engine is gone, `finish` says why.
+pub struct Played { got: Result<std.json.Value, str> = .Ok(.Null), said: Vec<str> = [], gone: bool = false }
+
+/// Scripts at work. Each `pump` goes on with them without waiting, because a request of theirs can take long.
+pub linear struct Play {
+    child: std.sys.IoChild
+    out: std.bytes.Bytes
+    /// The request of a script that is on its way, and how it is called for the user.
+    wire: Option<Wire>
+    title: str
+    said: Vec<str>
+    end_ms: u64
+}
+
+pub fn Play.open(exe: str, given: str) -> Result<Play, str> needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let path = engine_path(exe)
+    if exe.is_empty() || !(std.sys.Fs.exists(path) catch { _ => false }) { return .Err("The part of Transfuse that runs scripts is missing. Install Transfuse again.") }
+    let started: Option<std.sys.IoChild> = try std.sys.spawn_io(std.sys.argv_command([path]), std.sys.SpawnOptions {
+        stdin: .Pipe, stdout: .Capture, stderr: .Capture, own_group: true, reset_sigpipe: true
+    })
+    let .Some(child) = move started else { return .Err("The part of Transfuse that runs scripts couldn't start.") }
+    let p = Play { child: move child, out: std.bytes.Bytes.new(), wire: .None, title: "", said: [], end_ms: 0 }
+    p.tell(given)
+    .Ok(move p)
+}
+
+/// Gives the engine a line. It reads all of it before it says anything.
+priv fn Play.tell(mut p: Play, line: str) needs { std.sys.Clock } {
+    let _: Option<()> = try p.child.write_all(std.bytes.of_str("$line\n"))
+    p.end_ms = now_ms() + SCRIPT_MS
+}
+
+priv fn Play.answer(mut p: Play, reply: Result<Reply, str>) needs { std.sys.Clock } {
+    let (how, line) = match reply {
+        .Ok(r) if r.status != 0 => if r.body.len() > SCRIPT_REPLY_MAX { ("${r.status}", "{\"error\":\"The reply is larger than 10 MB.\"}") } else { ("${r.status} in ${time_text(r.micros)}", reply_json(r)) }
+        .Ok(r) => (r.error.clone(), "{\"error\":${json_text(r.error)}}")
+        .Err(why) => (why.clone(), "{\"error\":${json_text(why)}}")
+    }
+    p.said.push("$SENT_BY${p.title}: $how")
+    p.tell(line)
+}
+
+/// Goes on with the scripts. Gives what came of them once they are done. `jar` says whether the cookies of the app go along.
+pub fn Play.pump(mut p: Play, folder: str, jar: bool) -> Option<Played> needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    if std.mem.replace(mut p.wire, .None) is .Some(w) {
+        if w.pump() {
+            let reply = Wire.finish(move w)
+            reply.decode()
+            p.answer(.Ok(reply))
+        } else if now_ms() > p.end_ms {
+            Wire.drop(move w)
+            p.answer(.Err("There was no complete reply within ${ASK_MS / 1000} seconds."))
+        } else if std.mem.replace(mut p.wire, .Some(move w)) is .Some(old) { Wire.drop(move old) }
+        return .None
+    }
+    let n: Option<u64> = try p.child.read_stdout_within(mut p.out, 1_000_000)
+    let size = p.out.len()
+    if n == .Some(0) { return .Some(Played { gone: true, said: p.said.clone() }) }
+    if n is .None || size == 0 || p.out.view_of()[size - 1] != 10 {
+        return if now_ms() > p.end_ms { .Some(Played { got: .Err(TOO_LONG), said: p.said.clone() }) } else { .None }
+    }
+    let line = std.mem.replace(mut p.out, std.bytes.Bytes.new())
+    let read: Option<std.json.Value> = try std.json.decode_value_bytes(line.view_of(), 200)
+    let .Some(v) = read else { return .Some(Played { got: .Err("The script stopped. What it left can't be read."), said: p.said.clone() }) }
+    if v.at_view(0) is .Some(new) { p.ask(new, folder, jar); .None } else { .Some(Played { got: .Ok(v), said: p.said.clone() }) }
+}
+
+/// Sends a request that a script asks for.
+priv fn Play.ask(mut p: Play, new: std.json.Value, folder: str, jar: bool) needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    p.title = "${text_of(new, "method")} ${text_of(new, "url")}"
+    if p.said.len() >= ASKS_MAX { p.answer(.Err("Not sent. A script can send $ASKS_MAX requests.")); return }
+    let r = match asked_by_script(new) { .Ok(r) => r.clone(), .Err(why) => { p.answer(.Err("Not sent. $why")); return } }
+    let way = match route_config(folder, r) { .Ok(text) => text, .Err(why) => { p.answer(.Err(why)); return } }
+    let way = match with_key(way) { .Ok(text) => text, .Err(why) => { p.answer(.Err(why)); return } }
+    match try Wire.start_with(r, "$way${if jar { cookie_config(folder, r) } else { "" }}") {
+        .Ok(w) => {
+            count_sent(folder)
+            p.end_ms = now_ms() + ASK_MS
+            if std.mem.replace(mut p.wire, .Some(move w)) is .Some(old) { Wire.drop(move old) }
+        }
+        .Err(_) => p.answer(.Err("Could not start curl"))
+    }
+}
+
+pub fn Play.drop(move p: Play) needs { std.sys.Process } {
+    let Play { child, wire, .. } = move p
+    std.sys.IoChild.abort(move child)
+    if move wire is .Some(w) { Wire.drop(move w) }
+}
+
+/// Ends scripts after `pump` gave what came of them.
+pub fn Play.finish(move p: Play, done: Played) -> Played needs { std.sys.Process } {
+    if !done.gone { Play.drop(move p); return done.clone() }
+    let Play { child, wire, .. } = move p
+    if move wire is .Some(w) { Wire.drop(move w) }
+    let ended: Option<std.sys.Exit> = try std.sys.IoChild.close_exit(move child)
+    Played { got: .Err(if ended is .Some(.Code { code: 3 }) { TOO_LONG } else { "The script stopped. It needed too much memory." }), said: done.said.clone() }
+}
+
+/// Waits until scripts are done, for where no window has to go on.
+priv fn play(move start: Result<Play, str>, folder: str) -> Played needs { Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    match move start {
+        .Err(why) => Played { got: .Err(why) }
+        .Ok(p) => {
+            let done = Played {}
+            while true {
+                if p.pump(folder, false) is .Some(x) { done = x; break }
+                if p.wire is .Some(_) { std.sys.Clock.sleep(std.time.millis(2)) }
+            }
+            Play.finish(move p, done)
+        }
+    }
+}
+
+const SENT_BY: str = "Sent by the script: "
+priv const TOO_LONG: str = "The script took longer than 2 seconds, so it was stopped."

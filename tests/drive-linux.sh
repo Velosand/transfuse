@@ -80,7 +80,7 @@ shot dragged; say 'localhost:8765/x'
 click 300 66; xdotool mousemove --window "$win" 300 134; sleep .2
 shot menu                        # POST is lit under the mouse
 key Down; shot menu-keys; key Return   # and the arrow keys pick it
-click 396 116                    # Body
+click 382 116                    # Body
 printf '{"pasted": "日本語 é", "n": 1}' | xclip -selection clipboard
 click 400 300; key ctrl+v; say ' '
 key ctrl+Return; sent '/x'
@@ -90,10 +90,10 @@ expect '日本語 é' || fail 'pasting a body'
 
 click 90 28                      # A request that signs in through the browser
 click 700 66; say 'localhost:8765/mine'
-click 331 116                    # Headers
+click 323 116                    # Headers
 printf 'Authorization: OAuth2 grant=authorization_code token_url=http://localhost:8765/oauth/token auth_url=http://localhost:8765/oauth/authorize client_id=me' | xclip -selection clipboard
 click 400 300; key ctrl+v
-click 456 116; shot auth         # Auth
+click 430 116; shot auth         # Auth
 click 700 66; key Return; sent 'GET /mine'
 shot signed-in
 expect 'Bearer authorization_code-1' || fail 'signing in through the browser'
@@ -106,13 +106,13 @@ wait_for grep -q 'You can close this tab' "$HOME/page.html" || fail 'answering t
 click 90 28                      # A form with a file
 click 700 66; say 'localhost:8765/upload'
 click 300 66; click 300 134      # POST
-click 396 116; click 400 156; click 400 252   # Body, Form with files
+click 382 116; click 400 156; click 400 252   # Body, Form with files
 printf 'inside the file é' > "$HOME/my file.txt"
 click 575 196; dialog "$HOME/my file.txt" upload 'Choose a file'; sleep .4; shot upload
 click 700 66; key Return; sent 'POST /upload'
 shot uploaded
 expect 'inside the file é' 'filename=\"my file.txt\"' || fail 'uploading a file'
-click 267 116; click 320 156; say 'q'; click 480 156; say 'a b'; shot query   # Query
+click 265 116; click 320 156; say 'q'; click 480 156; say 'a b'; shot query   # Query
 wait_for grep -rq '/upload?q=a%20b' "$box" || fail 'changing the query'
 
 click 90 28; click 700 66        # A pasted curl command, and the same one copied
@@ -126,7 +126,7 @@ echo "$got" | grep -q "it's" && echo "$got" | grep -qF '{\"a\":\n 1}' || fail 'c
 
 click 90 28; click 700 66        # Other languages, in the address and in the body
 printf 'localhost:8765/سلام/دنیا?q=日本' | xclip -selection clipboard; key ctrl+v
-click 300 66; click 300 134; click 396 116   # POST, Body
+click 300 66; click 300 134; click 382 116   # POST, Body
 printf '{\n  "نام": "سلام دنیا 123",\n  "mixed": "name: سلام (خوب), ok",\n  "עברית": "שלום",\n  "日本語": "한국어 中文",\n  "हिन्दी": "नमस्ते", "ไทย": "สวัสดี"\n}' | xclip -selection clipboard
 click 400 300; key ctrl+v; key ctrl+Return; sent 'POST /%D8%B3%D9%84%D8%A7%D9%85/%D8%AF%D9%86%DB%8C%D8%A7?q=%E6%97%A5%E6%9C%AC'
 shot languages
@@ -182,7 +182,7 @@ sleep .3; shot shared-offer; click 302 411; sleep .3; shot shared-ticked; click 
 wait_for grep -q 'Ping/Ping' "$box/.history" || fail 'adding the history from a shared file'
 click 1090 26; shot envs; click 1090 121   # The Prod environment
 wait_for grep -qx Prod "$box/.environment" || fail 'switching the environment'
-click 516 116; shot variables
+click 470 116; shot variables
 click 1090 26; click 1090 91                         # and Local again
 pick "$here/bru/bruno.json" bru "Old/Old ping.http"
 [ -f "$box/Old/Old ping.http" ] || fail 'importing .bru files'

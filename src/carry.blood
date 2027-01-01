@@ -19,6 +19,12 @@ pub struct Carry {
     checks: Vec<Judged> = [], expected: bool = false
     /// Where this app is, for the gRPC calls of AI tools and of `transfuse run`. Without it, there are none.
     exe: Option<str> = .None
+    /// The values that a script set for one request, what it wrote to the console, and the tests from before the request.
+    local: Map<str, str> = Map.new<str, str>(), log: Vec<str> = [], early: Vec<Judged> = []
+    /// Whether scripts run without the user's word in the window, for `transfuse run --scripts`.
+    any_script: bool = false
+    /// The row of a data file, its place, and how many there are.
+    row: Vec<Pair> = [], row_at: u64 = 0, rows: u64 = 1
 }
 
 /// The rules, as they were typed.
@@ -63,7 +69,7 @@ fn without_rules(r: Request) -> Request {
 
 /// Forgets the values of another environment, so a token for one server doesn't go to another.
 pub fn Carry.under(mut c: Carry, env: str) {
-    if c.env != env { c.vals = Map.new<str, str>() }
+    if c.env != env { c.vals = Map.new<str, str>(); c.local = Map.new<str, str>() }
     c.env = env.clone()
 }
 

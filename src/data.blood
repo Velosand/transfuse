@@ -95,7 +95,7 @@ priv fn at_quote(text: str, from_: u64) -> Option<u64> { try text.find_from("\""
 
 /// Puts the values of a row in, over the ones that are there.
 pub fn Carry.with_row(c: Carry, row: Vec<Pair>) -> Carry {
-    let out = Carry { env: c.env.clone(), vals: c.vals.clone(), exe: c.exe.clone() }
+    let out = Carry { env: c.env.clone(), vals: c.vals.clone(), exe: c.exe.clone(), any_script: c.any_script, row: row.clone() }
     for p in row { out.vals.insert(p.name.clone(), "$FROM_ROW${p.value}") }
     out
 }

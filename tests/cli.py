@@ -72,6 +72,26 @@ lines = out.splitlines()
 assert code == 1 and lines[0].startswith("FAIL  200  GET  Checks/Bad") and "Check failed: users[0].name is Bob. It is Ada Lovelace." in out and "s3cret" not in out, out
 assert lines[1].startswith("ok    418  GET  Checks/Good") and lines[1].endswith("  2 checks passed") and lines[2].startswith("ok    200") and lines[2].endswith("  1 check passed"), out
 
+# Scripts run only when they are asked for here, or were turned on in the window.
+put(box + "/Scripts/.before.js", "pm.variables.set('word', 'hey')")
+put(box + "/Scripts/1 Set.http", "GET {{host}}/x?w={{word}}\n# @after\n# | pm.test('word', () => pm.expect(pm.response.text()).to.include('w=hey'));\n# | pm.environment.set('next', 'n1');\n\n")
+put(box + "/Scripts/2 Use.http", "GET {{host}}/x?w={{next}}\n# @after\n# | pm.test('next ' + pm.environment.get('api_token'), () => pm.expect(pm.response.text()).to.include('w=n2'));\n\n")
+code, out, err = run("run", "Scripts", "--scripts")
+lines = out.splitlines()
+assert code == 1 and lines[0].startswith("ok    200  GET  Scripts/1 Set") and lines[0].endswith("  1 test passed") and lines[1].startswith("FAIL  200") and "Test failed: next (hidden)." in lines[1] and "s3cret" not in out, out + err
+code, out, err = run("run", "Scripts/2 Use")
+assert code == 1 and "{{next}} has no value" in out, out + err
+# What a script sends is listed too.
+put(box + "/Scripts/3 Sign in.http", "GET {{host}}/x\n# @before\n# | const r = await pm.sendRequest(pm.variables.replaceIn('{{host}}/login?k={{api_token}}'));\n# | pm.request.headers.add({key: 'X-Path', value: CryptoJS.AES.decrypt(CryptoJS.AES.encrypt(r.json().path, 'p').toString(), 'p').toString(CryptoJS.enc.Utf8)});\n# @check body contains \"X-Path\": \"/login?k=\n\n")
+code, out, err = run("run", "Scripts/3 Sign in", "--scripts")
+lines = out.splitlines()
+assert code == 0 and lines[0].startswith("ok    200") and lines[1].startswith("      Sent by the script: GET localhost:8765/login?k=(hidden): 200 in ") and len(lines) == 3, out + err
+code, out, err = run("run", "Scripts/2 Use", "--scripts", "--env", "Bad")
+assert code == 1 and "{{next}} has no value" in out, out + err
+put(box + "/Scripts/2 Use.http", "GET {{host}}/x\n# @after\n# | 1\n\n")
+code, out, err = run("run", "Scripts/2 Use")
+assert code == 1 and "Use --scripts, or turn them on in the window." in out, out + err
+
 # An address in another language.
 put(box + "/Words/سلام.http", "GET {{host}}/سلام?q=日本&n=%D8%B3\n# @check path is /%D8%B3%D9%84%D8%A7%D9%85?q=%E6%97%A5%E6%9C%AC&n=%D8%B3\n\n")
 code, out, err = run("run", "Words")

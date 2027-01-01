@@ -2,7 +2,7 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Sent, Rows, Graph, GraphVars, Checks, Example, Mock }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Sent, Rows, Graph, GraphVars, Checks, Before, After, Example, Mock }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
@@ -110,6 +110,8 @@ pub enum Msg {
     FillPrivate
     /// What the reply has to be like, by its place in the checks. No text removes it.
     Check { i: u64, text: Option<str> }
+    /// Lets the scripts of the open collection run, or not.
+    LetScripts(bool)
     /// Turns a row on or off.
     Flip { live: bool, i: u64 }
     PickFile(Want)
@@ -359,6 +361,18 @@ pub struct App {
     example: transfuse.Code = transfuse.Code { lang: "json" }
     example_kind: str = ""
     example_trouble: str = ""
+    /// The scripts of the open request, whether the ones of its collection may run, and the folders around it that have some.
+    before: transfuse.Code = transfuse.Code { lang: "js" }
+    after: transfuse.Code = transfuse.Code { lang: "js" }
+    may_run: Option<bool> = .None
+    script_dirs: Vec<str> = []
+    /// A request whose scripts have to run before it can go. `exchange` takes it from here.
+    due: Option<(str, transfuse.Request)> = .None
+    /// A reply whose scripts have to run before it shows, and whether the ones of `due` or of this have started.
+    late: Option<transfuse.Reply> = .None
+    acting: bool = false
+    /// The request on its way as it is saved, for the scripts that run after it.
+    asking: Option<transfuse.Saved> = .None
     mock: Served = Served {}
     ask: Which = .Headers
     menu: Option<Pick> = .None
@@ -578,6 +592,8 @@ pub fn App.request(s: App) -> transfuse.Request {
         headers: s.headers.text.clone()
         body: s.body.text.clone()
         example: if s.example_status.trim().is_empty() && s.example.text.is_empty() { .None } else { .Some(transfuse.Example { status: transfuse.status_in(s.example_status) ?? 200, kind: s.example_kind.clone(), body: s.example.text.clone() }) }
+        before: s.before.text.clone()
+        after: s.after.text.clone()
     }
 }
 
@@ -599,7 +615,7 @@ pub fn App.text_of(s: App, side: Which) -> Option<Which> {
         return if there { .Some(s.shown()) } else { .None }
     }
     match s.ask {
-        .Headers | .Vars => .Some(s.ask)
+        .Headers | .Vars | .Before | .After => .Some(s.ask)
         .Body => {
             let shape = s.request().shape()
             if s.on_socket() || s.on_rpc() || shape is .Text { .Some(.Body) } else if shape is .Graph { .Some(if s.query_vars.focused { .GraphVars } else { .Graph }) } else { .None }
@@ -616,6 +632,8 @@ priv fn App.jump(mut s: App, back: bool, stay: bool) {
         .Some(.Headers) => s.headers.jump(back, stay)
         .Some(.Body) => s.body.jump(back, stay)
         .Some(.Vars) => s.vars.jump(back, stay)
+        .Some(.Before) => s.before.jump(back, stay)
+        .Some(.After) => s.after.jump(back, stay)
         .Some(.Graph) => s.query.jump(back, stay)
         .Some(.GraphVars) => s.query_vars.jump(back, stay)
         .Some(.Reply) => s.reply.jump(back, stay)
@@ -631,6 +649,8 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Headers => s.headers
         .Body | .Auth | .Query | .Checks => s.body
         .Vars => s.vars
+        .Before => s.before
+        .After => s.after
         .Reply => s.reply
         .ReplyHead => s.reply_head
         .Sent => s.sent
@@ -685,6 +705,8 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.body = transfuse.Code.of(r.body, "json", true)
     s.show_graph()
     s.show_example(r.example)
+    s.before = transfuse.Code.of(r.before, "js", true)
+    s.after = transfuse.Code.of(r.after, "js", true)
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.look = .None
@@ -731,6 +753,7 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
     if leaf.is_empty() { leaf = "Request" }
     let want = transfuse.join_name(dir, leaf)
     let name = transfuse.free_name(s.saved, want, s.open)
+    s.trust_own(old, name, r)
     if (try transfuse.save(s.folder, name, r)) is .Err(_) {
         s.trouble = "Could not save to ${s.folder}"
         return false
@@ -750,6 +773,18 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
     for i in 0..s.saved.len() { if s.saved[i].name == name { s.open = .Some(i) } }
     s.show_vars()
     true
+}
+
+/// Whoever types the first script of a collection wants it to run. One that came from elsewhere stays off.
+priv fn App.trust_own(mut s: App, old: str, name: str, r: transfuse.Request) needs { std.sys.Fs } {
+    let root = transfuse.root_of(name)
+    if (r.before.trim().is_empty() && r.after.trim().is_empty()) || transfuse.may_run(s.folder, root) is .Some(_) { return }
+    let was = if s.open is .Some(i) { s.saved[i].request.clone() } else { transfuse.Request {} }
+    let came = !was.before.trim().is_empty() || !was.after.trim().is_empty()
+    if came && transfuse.may_run(s.folder, transfuse.root_of(old)) != .Some(true) { return }
+    let others: Vec<transfuse.Saved> = []
+    for x in s.saved { if x.name != old { others.push(x.clone()) } }
+    if !transfuse.root_has_scripts(s.folder, others, root) && transfuse.script_folders(s.folder, name).is_empty() { let _ = transfuse.let_run(s.folder, root, .Some(true)) }
 }
 
 /// Opens the folders around a request, so the list shows it.
@@ -828,6 +863,9 @@ priv fn App.keep_private(mut s: App) needs { std.sys.Fs } {
 /// Keeps the Variables tab on a file that belongs to what is open.
 priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
     s.around = transfuse.sign_around(s.folder, transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
+    let name = transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x")
+    s.may_run = transfuse.may_run(s.folder, transfuse.root_of(name))
+    s.script_dirs = transfuse.script_folders(s.folder, name)
     s.find_private()
     let all = s.scopes()
     for (path, _) in all { if path == s.vars_at { return } }
@@ -967,6 +1005,8 @@ fn App.stop(mut s: App) {
     s.run.on = false
     s.sending = false
     s.outbox = .None
+    s.due = .None
+    s.late = .None
     s.live = .None
     s.browsing = false
     if s.talk.line is .Opening { s.clear_reply() }
@@ -1261,6 +1301,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 // The history doesn't have the example.
                 let bare = s.saved[k].request.clone()
                 bare.example = .None
+                bare.before = ""
+                bare.after = ""
                 if s.saved[k].name == p.name && bare.to_file() == p.request().to_file() { s.open_saved(k); return }
             }
             // The saved one is different now or gone, so this is a new one. Its name says which folder's values it uses.
@@ -1330,6 +1372,11 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .AboutKeep => s.rename_folder()
         .AboutDelete => if s.about is .Some(x) { if x.sure { s.delete_folder(x.dir.clone()) } else { s.about = .Some(About { sure: true, ..x.clone() }) } }
         .AboutSign { name, value } => if s.about is .Some(x) { let (kind, pairs) = transfuse.sign_in_of(x.sign); s.sign_folder(kind, transfuse.with_value(pairs, name, value)) }
+        .LetScripts(on) => {
+            let root = transfuse.root_of(transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
+            if !transfuse.let_run(s.folder, root, .Some(on)) { s.trouble = "Could not save to ${s.folder}"; return }
+            s.may_run = .Some(on)
+        }
         .Tidy => {
             let .Some(text) = transfuse.tidy(s.body.text, s.choices.indent) else { s.trouble = "The body isn't valid JSON"; return }
             s.trouble = ""
@@ -1575,27 +1622,17 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             let _ = s.store()
             let name = if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }
             s.now_past = .Some(transfuse.Sent.of(name, r))
-            s.rules = transfuse.rules_in(r.headers)
-            let (full, missing) = s.filled(name, r)
             s.sent_revision = s.revision
-            s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
-            if missing is .Some(name) {
-                let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
-                s.stop()
-                s.arrived(transfuse.Reply { error: "{{$name}} has no value${s.filler(name) ?? "$where_ under Variables."}" })
-                return
-            }
-            s.stop()
-            if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
-            s.loose = transfuse.loose_in(s.folder, if s.open is .Some(i) { s.saved[i].name.clone() } else { s.name.clone() }, s.env, s.values_now(), s.request()) ?? ""
-            s.sending = true
-            s.held = .Some(full.clone())
-            s.outbox = .Some(move full)
+            s.carry.under(s.env)
+            s.carry.start()
+            s.asking = .Some(transfuse.Saved { name: name.clone(), request: r.clone() })
+            if s.carry.waits(s.folder, name, r) { s.due = .Some((name, move r)); s.acting = false; s.sending = true } else { s.ready(name, r) }
         }
         // Escape is easy to press, so it leaves an open WebSocket alone.
         .Cancel => if s.about is .Some(_) { s.about = .None } else if s.settings { s.settings = false } else if s.sharing is .Some(_) { s.sharing = .None } else if listed is .None && !(s.talk.line is .Open) {
-            // What came of a stream stays.
-            if s.sending && s.live is .Some(_) { s.cut = true } else { s.stop() }
+            // What came of a stream stays, and so does a reply whose scripts still run.
+            if s.late is .Some(_) && !s.run.on { s.acted(transfuse.Played { got: .Err("You stopped the script.") }) }
+            else if s.sending && s.live is .Some(_) { s.cut = true } else { s.stop() }
         }
         // A gRPC call has two ends: this side says that nothing more comes, and then the server does.
         .HangUp => if s.talk.line is .Open { s.talk.line = .Closing } else if s.talk.line is .Closing && s.talk.rpc { s.stop(); s.hung = true }
@@ -1647,6 +1684,24 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .PasteCurl => s.curling = true
         .Quit => { let _ = s.store(); cmds.quit() }
     }
+}
+
+/// Fills in the values of the open request, so that it can be sent.
+priv fn App.ready(mut s: App, name: str, r: transfuse.Request) needs { std.sys.Fs } {
+    s.rules = transfuse.rules_in(r.headers)
+    let (full, missing) = s.filled(name, r)
+    s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
+    s.stop()
+    if missing is .Some(what) {
+        let where_ = if s.env.is_empty() { ". Choose an environment at the top right, or add it" } else { " in the ${s.env} environment. Add it" }
+        s.arrived(transfuse.Reply { error: "{{$what}} has no value${s.filler(what) ?? "$where_ under Variables."}" })
+        return
+    }
+    if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
+    s.loose = transfuse.loose_in(s.folder, name, s.env, s.values_now(), r) ?? ""
+    s.sending = true
+    s.held = .Some(full.clone())
+    s.outbox = .Some(move full)
 }
 
 /// Whether nothing was saved, typed or sent yet, so the app says how to start.
@@ -1706,7 +1761,7 @@ priv fn App.filled(s: App, name: str, r: transfuse.Request) -> (transfuse.Reques
 }
 
 /// The values from replies.
-priv fn App.values_now(s: App) -> Map<str, str> { if s.carry.env == s.env { s.carry.vals.clone() } else { Map.new<str, str>() } }
+priv fn App.values_now(s: App) -> Map<str, str> { if s.carry.env == s.env { s.carry.all_vals() } else { Map.new<str, str>() } }
 
 /// The open request with its values and its sign-in, to copy. A token that has run out still shows what it looks like.
 priv fn App.whole(s: App) -> transfuse.Request needs { std.sys.Fs } { transfuse.signed(s.folder, s.filled(s.name, s.request()).0, 0).0 }
@@ -1768,6 +1823,12 @@ priv fn App.rename_folder(mut s: App) needs { std.sys.Fs } {
     for i in 0..s.unfolded.len() {
         let d = s.unfolded[i].clone()
         if d == x.dir || d.starts_with("${x.dir}/") { s.unfolded[i] = "$to${d[x.dir.len()..d.len()]}" }
+    }
+    // The collection is still the same one.
+    if !x.dir.contains("/") && !to.contains("/") {
+        let may = transfuse.may_run(s.folder, x.dir)
+        let _ = transfuse.let_run(s.folder, x.dir, .None)
+        let _ = transfuse.let_run(s.folder, to, may)
     }
     s.about = .None
     s.run = Run {}
@@ -1903,7 +1964,23 @@ priv fn App.fresh(mut s: App, name: str, mut cmds: ui.Cmds<Msg>) needs { std.sys
     cmds.focus(url_id())
 }
 
+/// Takes in something that needs no scripts, such as why a request wasn't sent.
 fn App.arrived(mut s: App, r: transfuse.Reply) {
+    s.judge(r)
+    s.settle(r)
+}
+
+/// Takes in a reply from a server.
+priv fn App.landed(mut s: App, r: transfuse.Reply) needs { std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    s.judge(r)
+    if s.asking.clone() is .Some(a) {
+        let list = if s.run.on && !s.run.rows.is_empty() { s.run.carry.scripts_after(s.folder, a.name, a.request, r) } else { s.carry.scripts_after(s.folder, a.name, a.request, r) }
+        if !list.is_empty() { s.late = .Some(r.clone()); s.acting = false; s.sending = true; return }
+    }
+    s.settle(r)
+}
+
+priv fn App.judge(mut s: App, r: transfuse.Reply) {
     s.sending = false
     s.browsing = false
     s.carry.under(s.env)
@@ -1911,6 +1988,10 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
     let Asked { typed, full } = std.mem.replace(mut s.asked, Asked {})
     if rowed { s.run.carry.take(s.rules, r); s.run.carry.judge(typed, full, r) } else { s.carry.take(s.rules, r); s.carry.judge(typed, full, r) }
     s.rules = []
+}
+
+priv fn App.settle(mut s: App, r: transfuse.Reply) {
+    let rowed = s.run.on && !s.run.rows.is_empty()
     if s.run.on {
         let i = s.run.at
         s.run.steps[i].status = r.status
@@ -1938,7 +2019,9 @@ fn App.arrived(mut s: App, r: transfuse.Reply) {
 /// Shows the requests that had these headers.
 priv fn App.show_sent(mut s: App, heads: str) {
     let text = transfuse.sent_text(heads, s.sent_body)
-    s.sent = transfuse.Code.of(if text.is_empty() { "Nothing was sent. The Reply tab says why." } else { text }, "headers", false)
+    if text.is_empty() { text = "Nothing was sent. The Reply tab says why." }
+    if !s.carry.log.is_empty() { text.push("\n\nWhat the scripts wrote:\n${std.text.join(s.carry.log, "\n")}") }
+    s.sent = transfuse.Code.of(text, "headers", false)
 }
 
 priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pane, mut cmds: ui.Cmds<Msg>) {
@@ -1954,6 +2037,8 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Headers => change(mut s.headers, act, pane)
         .Body | .Auth | .Query | .Checks => change(mut s.body, act, pane)
         .Vars => change(mut s.vars, act, pane)
+        .Before => change(mut s.before, act, pane)
+        .After => change(mut s.after, act, pane)
         .Reply => change(mut s.reply, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
         .Sent => change(mut s.sent, act, pane)
@@ -1971,6 +2056,8 @@ priv fn App.changed(mut s: App, which: Which, mut cmds: ui.Cmds<Msg>) {
     if which is .Graph || which is .GraphVars { s.keep_graph(s.graph().op) }
     if which is .Headers || which is .Body { s.show_graph() }
     if which is .Example { if s.example.text.is_empty() { s.example_kind = "" }; s.noted(mut cmds); return }
+    // It isn't sent, so the reply on show still belongs to the request.
+    if which is .After { s.noted(mut cmds); return }
     if which is .Vars { s.revision += 1; s.vars_dirty = true; s.save_soon(mut cmds) } else { s.edited(mut cmds) }
 }
 
@@ -2260,6 +2347,8 @@ fn App.fit(mut s: App) -> bool {
     s.headers.seek(left)
     s.body.seek(left)
     s.vars.seek(left)
+    s.before.seek(left)
+    s.after.seek(left)
     s.query.seek(left)
     s.query_vars.seek(left)
     s.example.seek(right)
@@ -2269,6 +2358,8 @@ fn App.fit(mut s: App) -> bool {
     let new = s.headers.lay(ask, gutter, c.indent)
     new = s.body.lay(ask, gutter, c.indent) || new
     new = s.vars.lay(ask, gutter, c.indent) || new
+    new = s.before.lay(ask, gutter, c.indent) || new
+    new = s.after.lay(ask, gutter, c.indent) || new
     new = s.query.lay(ask, gutter, c.indent) || new
     new = s.query_vars.lay(ask, gutter, c.indent) || new
     new = s.example.lay(answer, gutter, c.indent) || new
@@ -2320,6 +2411,7 @@ pub fn App.look_back(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs }
 priv fn App.again(s: App, folder: str) -> App needs { std.sys.Fs } {
     let new = App.start(folder)
     new.home = s.home.clone()
+    new.carry.exe = s.carry.exe.clone()
     new.settings = s.settings
     new.group = s.group
     new.sought = s.sought.clone()
@@ -2455,6 +2547,8 @@ priv fn App.take(mut s: App, got: transfuse.Imported, first: u64) needs { std.sy
     transfuse.order(mut s.saved)
     for i in 0..s.saved.len() { if s.saved[i].name == open { s.open = .Some(i) } }
     let folders = got.roots.len() - first
+    // A collection with the same name could have been here before.
+    for i in first..got.roots.len() { let _ = transfuse.let_run(s.folder, got.roots[i], .None) }
     let report = ""
     if folders == 1 { s.unfold("${got.roots[first]}/x") }
     if folders > 0 { report = "Imported $count ${if count == 1 { "request" } else { "requests" }} into ${if folders == 1 { "the ${got.roots[first]} folder" } else { "$folders folders" }}.\n" }
@@ -2552,15 +2646,23 @@ priv fn App.chose(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
 fn App.step(mut s: App) needs { std.sys.Fs } {
     if s.sending || !s.run.on { return }
     let rowed = !s.run.rows.is_empty()
-    if rowed && (s.run.at == 0 || s.run.carry.env != s.env) { s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]) }
+    if rowed && (s.run.at == 0 || s.run.carry.env != s.env) { s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]); s.run.carry.row_at = s.run.row; s.run.carry.rows = s.run.rows.len() }
     let name = s.run.steps[s.run.at].name.clone()
     let found: Option<transfuse.Request> = .None
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
     // Many rows would push everything else out of the history.
     s.now_past = if rowed { .None } else { .Some(transfuse.Sent.of(name, r)) }
+    s.carry.under(s.env)
+    s.asking = .Some(transfuse.Saved { name: name.clone(), request: r.clone() })
+    let waits = if rowed { s.run.carry.start(); s.run.carry.waits(s.folder, name, r) } else { s.carry.start(); s.carry.waits(s.folder, name, r) }
+    if waits { s.due = .Some((name, move r)); s.acting = false; s.sending = true } else { s.ready_step(name, r) }
+}
+
+priv fn App.ready_step(mut s: App, name: str, r: transfuse.Request) needs { std.sys.Fs } {
+    s.sending = false
     s.rules = transfuse.rules_in(r.headers)
-    let (full, missing) = if rowed { transfuse.filled_with(s.folder, name, s.env, s.run.carry.vals, r) } else { s.filled(name, r) }
+    let (full, missing) = if !s.run.rows.is_empty() { transfuse.filled_with(s.folder, name, s.env, s.run.carry.all_vals(), r) } else { s.filled(name, r) }
     s.asked = Asked { typed: r.headers.clone(), full: full.headers.clone() }
     if missing is .Some(what) { s.arrived(transfuse.Reply { error: "{{$what}} has no value" }); return }
     if full.lost_file() is .Some(why) { s.arrived(transfuse.Reply { error: why }); return }
@@ -2607,6 +2709,53 @@ priv fn App.hear(mut s: App, w: transfuse.Wire, over: bool) -> bool needs { std.
     !news.is_empty()
 }
 
+/// Runs the scripts that a request or a reply waits for. Says whether there is something new to show.
+fn perform(mut s: App, mut play: Option<transfuse.Play>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, std.sys.Clock } {
+    let now = std.mem.replace(mut play, .None)
+    if (s.due is .None && s.late is .None) || !s.acting { if move now is .Some(old) { transfuse.Play.drop(move old) } }
+    else if move now is .Some(p) {
+        let .Some(done) = p.pump(s.folder, true) else {
+            if std.mem.replace(mut play, .Some(move p)) is .Some(old) { transfuse.Play.drop(move old) }
+            return false
+        }
+        s.acted(transfuse.Play.finish(move p, done))
+        return true
+    }
+    let rowed = s.run.on && !s.run.rows.is_empty()
+    let started = if s.due is .Some((name, r)) {
+        let list = transfuse.scripts_for(s.folder, name, r, false)
+        if rowed { s.run.carry.begin(s.folder, name, r, .None, list) } else { s.carry.begin(s.folder, name, r, .None, list) }
+    } else if s.late is .Some(reply) && s.asking is .Some(a) {
+        let full = s.held ?? transfuse.Request {}
+        let list = transfuse.scripts_for(s.folder, a.name, a.request, true)
+        if rowed { s.run.carry.begin(s.folder, a.name, full, .Some(reply.clone()), list) } else { s.carry.begin(s.folder, a.name, full, .Some(reply.clone()), list) }
+    } else { return false }
+    s.acting = true
+    match move started {
+        .Ok(p) => { if std.mem.replace(mut play, .Some(move p)) is .Some(old) { transfuse.Play.drop(move old) }; false }
+        .Err(why) => { s.acted(transfuse.Played { got: .Err(why) }); true }
+    }
+}
+
+/// Goes on after scripts: sends the request, or shows the reply.
+priv fn App.acted(mut s: App, done: transfuse.Played) needs { std.sys.Fs } {
+    let rowed = s.run.on && !s.run.rows.is_empty()
+    if std.mem.replace(mut s.due, .None) is .Some((name, r)) {
+        match if rowed { s.run.carry.before_done(s.folder, name, r, done) } else { s.carry.before_done(s.folder, name, r, done) } {
+            .Ok(r) => if s.run.on { s.ready_step(name, r) } else { s.ready(name, r) }
+            .Err(why) => s.arrived(transfuse.Reply { error: "Not sent. $why" })
+        }
+        return
+    }
+    let .Some(r) = std.mem.replace(mut s.late, .None) else { return }
+    let name = if s.asking is .Some(a) { a.name.clone() } else { "" }
+    if rowed { s.run.carry.after_done(s.folder, name, done) } else { s.carry.after_done(s.folder, name, done) }
+    let in_run = s.run.on
+    s.sending = false
+    s.settle(r)
+    if !in_run { s.keep_raw(if r.raw.is_empty() { move r.body } else { move r.raw }) }
+}
+
 /// Sends what is waiting and takes in what came back. Says whether there is something new to show.
 fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<transfuse.SignIn>) -> bool needs { transfuse.Keys, std.sys.Fs, std.sys.Process, std.sys.Net, std.sys.Random, std.sys.Clock } {
     if wire is .None && s.forget { transfuse.Keys.clear(); s.forget = false }
@@ -2616,6 +2765,12 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     let before = s.run.sent
     s.step()
     if s.run.sent != before { return true }
+    // Its scripts run first, see `perform`. An older request is over.
+    if s.due is .Some(_) || s.late is .Some(_) {
+        if std.mem.replace(mut wire, .None) is .Some(old) { transfuse.Wire.drop(move old) }
+        if std.mem.replace(mut sign, .None) is .Some(old) { transfuse.SignIn.drop(move old) }
+        return false
+    }
     let next = std.mem.replace(mut s.outbox, .None)
     let now = std.mem.replace(mut wire, .None)
     if std.mem.replace(mut sign, .None) is .Some(i) {
@@ -2650,8 +2805,9 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
             s.remember(got.status, got.micros)
             if s.wipe is .None { s.cookies = transfuse.cookies_in(s.folder) }
             let in_run = s.run.on
-            s.arrived(got)
-            if !in_run { s.keep_raw(if got.raw.is_empty() { move got.body } else { move got.raw }) }
+            s.landed(got)
+            // With scripts, it is kept once they are done.
+            if !in_run && s.late is .None { s.keep_raw(if got.raw.is_empty() { move got.body } else { move got.raw }) }
             return true
         }
         // One request that never ends would hold up the others.
@@ -2659,7 +2815,7 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
             let some = w.so_far(RUN_WAIT_MS)
             transfuse.Wire.drop(move w)
             // A stream can go on for ever, so what came is the reply.
-            if some is .Some(r) { s.remember(r.status, r.micros); s.arrived(r); return true }
+            if some is .Some(r) { s.remember(r.status, r.micros); s.landed(r); return true }
             s.remember(0, 0)
             s.arrived(transfuse.Reply { error: "There was no complete reply within a minute" })
             return true
@@ -2842,7 +2998,7 @@ fn select_text(mut s: App, mut r: ui.app.Runner<ui.app.Main, Msg>, mut mouse: Fi
     }
 }
 
-/// Where this app is on Windows, where it starts itself again for gRPC. Empty on the others.
+/// Where this app is. On Windows it starts itself again for gRPC, and the program for scripts is beside it.
 priv fn own_path() -> str needs { MacWindow } {
     let room: Vec<u8> = []
     for _ in 0..4096 { room.push(0) }
@@ -2877,11 +3033,14 @@ pub fn main() -> u8 {
         let lost = place != home && there != .Some(true)
         let s = App.start(if lost { home } else { place })
         s.home = home.clone()
+        s.carry.exe = .Some(own_path())
         if lost { s.trouble = "Could not find $place, so this is $home" }
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
         let wire: Option<transfuse.Wire> = .None
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        let acts: Option<transfuse.Play> = .None
+        defer if move acts is .Some(p) { transfuse.Play.drop(move p) }
         let sign: Option<transfuse.SignIn> = .None
         defer if move sign is .Some(i) { transfuse.SignIn.drop(move i) }
         let socket: Option<transfuse.Socket> = .None
@@ -2909,7 +3068,7 @@ pub fn main() -> u8 {
         while running {
             let host = r.window_handle(ui.app.MAIN)
             s.today = transfuse.local_s() / 86_400
-            let wait = if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) || rpc is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || s.picking || asked is .Some(_) || theme is .Some(_) || s.window_ms is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS }
+            let wait = if s.live is .Some(e) && transfuse.now_ms() > e.last_ms + 1000 { 30 } else if wire is .Some(_) || acts is .Some(_) || s.due is .Some(_) || s.late is .Some(_) || s.run.on { LOOK_MS } else if socket is .Some(_) || rpc is .Some(_) { talk_wait(s) } else if sign is .Some(_) { 20 } else if picker is .Some(_) || s.picking || asked is .Some(_) || theme is .Some(_) || s.window_ms is .Some(_) { 50 } else { ui.app.DEFAULT_IDLE_WAIT_MS }
             // Nothing wakes the window when someone calls the mock server.
             r.set_idle_wait_ms(if mock is .Some(_) { std.num.min(wait, if transfuse.now_ms() < s.mock.last_ms + 1000 { LOOK_MS } else { 15 }) } else { wait })
             running = r.next(
@@ -2964,6 +3123,7 @@ pub fn main() -> u8 {
             if see_system(mut s, info.focused, mut front, mut theme) { r.invalidate(ui.app.MAIN) }
             if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
+            if perform(mut s, mut acts) { r.invalidate(ui.app.MAIN) }
             if exchange(mut s, mut wire, mut sign) { r.invalidate(ui.app.MAIN) }
             if converse(mut s, mut socket) { r.invalidate(ui.app.MAIN) }
             if phone(mut s, mut rpc, exe) { r.invalidate(ui.app.MAIN) }

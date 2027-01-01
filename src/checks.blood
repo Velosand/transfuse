@@ -4,9 +4,9 @@ namespace transfuse
 
 priv const CHECK: str = "# @check"
 
-/// How a check went. `why` is empty if the reply is like that.
+/// How a check went, or a test of a script. `why` is empty if the reply is like that.
 @derive(Eq)
-pub struct Judged { text: str, why: str = "" }
+pub struct Judged { text: str, why: str = "", scripted: bool = false }
 
 /// The check in a line of the headers.
 priv fn check_on(line: str) -> Option<str> {
@@ -81,7 +81,10 @@ pub fn Carry.well(c: Carry, status: i64) -> bool { (went_well(status) || (status
 
 /// How many checks there were, if all of them went well.
 pub fn Carry.passed(c: Carry) -> str {
-    if c.checks.is_empty() || !c.miss.is_empty() { "" } else if c.checks.len() == 1 { "1 check passed" } else { "${c.checks.len()} checks passed" }
+    if c.checks.is_empty() || !c.miss.is_empty() { return "" }
+    let word = "test"
+    for t in c.checks { if !t.scripted { word = "check" } }
+    if c.checks.len() == 1 { "1 $word passed" } else { "${c.checks.len()} ${word}s passed" }
 }
 
 priv fn what_is_wrong(check: str, r: Reply, read: Option<std.json.Value>) -> str {

@@ -30,6 +30,12 @@ pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with:
     let hosts: Vec<str> = []
     let names: Vec<str> = []
     let tokens: Vec<str> = []
+    // The scripts of each folder. The ones around all of them go to the whole file.
+    let events = Map.new<str, str>()
+    let (before, after): (Vec<str>, Vec<str>) = ([], [])
+    for one in folders_of(join_name(dir, "x")) { before.push(folder_script(folder, one, false)); after.push(folder_script(folder, one, true)) }
+    events.insert("", events_text(before, after))
+    let scripted = false
     for item in list {
         // The sign-in of a folder has no place of its own in such a file.
         let s = Saved { name: item.name.clone(), request: signed_around(folder, item.name, item.request) }
@@ -40,6 +46,8 @@ pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with:
         found[0] += n
         let r = if with[0] { s.request.clone() } else { bare }
         items.push((own.clone(), item_text(split_name(own).1, r)))
+        if !r.before.is_empty() || !r.after.is_empty() { scripted = true }
+        for sub in folders_of(own) { events.insert(sub.clone(), events_text([folder_script(folder, join_name(dir, sub), false)], [folder_script(folder, join_name(dir, sub), true)])) }
         let known = values_for(folder, s.name, env)
         values_of("${r.url}\n${r.headers}\n${r.body}", known, mut vars, mut notes)
         let full = filled(folder, s.name, env, s.request).0
@@ -49,6 +57,8 @@ pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with:
         let key = token_key(pairs)
         for t in tokens_in(folder) { if t.key == key { tokens.push(list_text([own.clone(), "${t.until}", t.access.clone(), t.refresh.clone()])) } }
     }
+    for one in events.keys() { if events.lookup(one) is .Some(text) && !text.is_empty() { scripted = true } }
+    if scripted { notes.push("The scripts go along as they are. Look for passwords in them first.") }
     let values: Vec<str> = []
     for v in vars {
         let value = v.value.clone()
@@ -86,7 +96,7 @@ pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with:
         if with[i] && !list.is_empty() { extra.push("\"${KEYS[i - 2]}\": ${array(list)}") }
         i += 1
     }
-    let text = "{\n\"info\": {\"name\": ${json_text(name)}, \"schema\": ${json_text(SCHEMA)}},\n\"item\": ${items_text(items, "")}"
+    let text = "{\n\"info\": {\"name\": ${json_text(name)}, \"schema\": ${json_text(SCHEMA)}},${events.lookup("") ?? ""}\n\"item\": ${items_text(items, "", events)}"
     if !values.is_empty() { text.push(",\n\"variable\": ${array(values)}") }
     if !extra.is_empty() { text.push(",\n\"transfuse\": {${std.text.join(extra, ",\n")}}") }
     text.push("\n}\n")
@@ -196,7 +206,7 @@ priv fn bare_json(body: str, mut n: u64) -> str {
 }
 
 /// The requests in `dir` and the folders in it, as Postman nests them. The list is sorted by name.
-priv fn items_text(items: Vec<(str, str)>, dir: str) -> str {
+priv fn items_text(items: Vec<(str, str)>, dir: str, events: Map<str, str>) -> str {
     let out: Vec<str> = []
     let last = ""
     for (name, text) in items {
@@ -206,10 +216,20 @@ priv fn items_text(items: Vec<(str, str)>, dir: str) -> str {
         let .Some(cut) = slash else { out.push(text.clone()); continue }
         let sub = rest[0..cut].clone()
         if sub == last { continue }
-        out.push("{\"name\": ${json_text(sub)}, \"item\": ${items_text(items, join_name(dir, sub))}}")
+        let path = join_name(dir, sub)
+        out.push("{\"name\": ${json_text(sub)},${events.lookup(path) ?? ""} \"item\": ${items_text(items, path, events)}}")
         last = sub
     }
     array(out)
+}
+
+/// Scripts as Postman writes them, with a comma behind, or nothing.
+priv fn events_text(before: Vec<str>, after: Vec<str>) -> str {
+    let out: Vec<str> = []
+    for (when, list) in [("prerequest", before.clone()), ("test", after.clone())] {
+        for code in list { if !code.trim().is_empty() { out.push("{\"listen\": \"$when\", \"script\": {\"type\": \"text/javascript\", \"exec\": ${list_text(code.replace("\r\n", "\n").split("\n"))}}}") } }
+    }
+    if out.is_empty() { "" } else { " \"event\": ${array(out)}," }
 }
 
 priv fn entry(name: str, value: str, off: bool) -> str { "{\"key\": ${json_text(name)}, \"value\": ${json_text(value)}${if off { ", \"disabled\": true" } else { "" }}}" }
@@ -232,7 +252,7 @@ priv fn item_text(name: str, r: Request) -> str {
         if !off && auth.is_empty() && sign_line(line) is .Some((kind, pairs)) && kind != .Other { auth = auth_text(kind, pairs); continue }
         heads.push(entry(line[0..colon].trim(), line[colon + 1..line.len()].trim(), off))
     }
-    let out = "{\"name\": ${json_text(name)}, \"request\": {\"method\": ${json_text(r.method)}, \"header\": ${array(heads)}, \"url\": ${json_text(r.url)}"
+    let out = "{\"name\": ${json_text(name)},${events_text([r.before.clone()], [r.after.clone()])} \"request\": {\"method\": ${json_text(r.method)}, \"header\": ${array(heads)}, \"url\": ${json_text(r.url)}"
     if !auth.is_empty() { out.push(", \"auth\": $auth") }
     if !r.body.is_empty() { out.push(", \"body\": ${body_text(r, shape)}") }
     out.push("}")
