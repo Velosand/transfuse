@@ -13,7 +13,7 @@ wait_for() { for _ in $(seq 100); do "$@" >/dev/null 2>&1 && return; sleep .1; d
 fail() { echo "FAILED: $1"; exit 1; }
 seen() { curl -s localhost:8765/seen; }
 wait_for seen || fail 'starting the test server'
-cc -fobjc-arc -dynamiclib "$here/inside.m" -o "$home/inside.dylib" -framework Cocoa
+cc -arch "$(lipo -archs "$app/Contents/MacOS/transfuse")" -fobjc-arc -dynamiclib "$here/inside.m" -o "$home/inside.dylib" -framework Cocoa
 mkdir -p "$box/Shop"
 printf 'GET http://127.0.0.1:8765/users\n' > "$box/Test.http"
 printf 'GET http://127.0.0.1:8765/users\n' > "$box/Shop/List.http"

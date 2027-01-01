@@ -4,7 +4,7 @@ namespace transfuse
 
 /// The first one has no opening handshake. The others start with `initialize`.
 priv const VERSIONS: [str; 5] = ["2026-07-28", "2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"]
-priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.32.0"}"#
+priv const SERVER: str = r#"{"name":"transfuse","title":"Transfuse","version":"0.33.0"}"#
 priv const ABOUT: str = "Transfuse keeps the user's HTTP requests and gRPC calls. Prefer send_saved_request when a saved request fits, because it signs in with the user's own headers. Their values are hidden from you. {{name}} stands for a value from the environment the user chose."
 const HIDDEN: str = "(hidden)"
 const SHOWN_MAX: u64 = 100_000
@@ -357,26 +357,64 @@ priv fn swap_params(text: str, prefix: str, mut t: Tuck) -> str {
     out
 }
 
+priv fn is_host_port(head: str) -> bool {
+    let from_: u64 = if head.starts_with("[") {
+        let .Ok(end) = (try head.find("]")) else { return false }
+        if end + 1 == head.len() { return true }
+        if head.byte(end + 1) != 58 { return false }
+        end + 1
+    } else {
+        let .Ok(c) = (try head.find(":")) else { return false }
+        c
+    }
+    let port = head[from_ + 1..head.len()]
+    if port.starts_with("{{") && port.ends_with("}}") { return true }
+    if port.is_empty() || port.len() > 5 { return false }
+    for i in 0..port.len() {
+        let b = port.byte(i)
+        if b < 48 || b > 57 { return false }
+    }
+    true
+}
+
 priv fn swap_address(url: str, mut t: Tuck) -> str {
     let start = url.find("://") ?? 0
     if start > 0 { start += 3 }
-    let frag = url.find_from("#", start) ?? url.len()
-    // A `#` in a password belongs to the password, also if it should have been escaped.
-    let head = url[start..frag].clone()
-    if head.contains(":") && !head.contains("/") && !head.contains("?") {
-        let end = std.num.min(url.find_from("/", frag) ?? url.len(), url.find_from("?", frag) ?? url.len())
-        let next = frag
+    let slash = url.find_from("/", start) ?? url.len()
+    let qfirst = url.find_from("?", start) ?? url.len()
+    let hfirst = url.find_from("#", start) ?? url.len()
+    let first_sep = std.num.min(slash, std.num.min(qfirst, hfirst))
+    // A `#` or `?` in a password belongs to the password, also if it should have been escaped.
+    let head = url[start..first_sep].clone()
+    let at: u64 = 0
+    let host_start = start
+    if first_sep < slash && head.contains(":") && !is_host_port(head) {
+        if (try url.find_from("@", first_sep)) is .Ok(first_at) && first_at < slash {
+            let tail_end = std.num.min(slash, std.num.min(url.find_from("?", first_at + 1) ?? url.len(), url.find_from("#", first_at + 1) ?? url.len()))
+            let next = first_at + 1
+            while (try url.find_from("@", next)) is .Ok(i) && i < tail_end { next = i + 1 }
+            at = next - start
+            host_start = start + at
+        }
+    } else if first_sep == hfirst && hfirst < slash && head.contains(":") {
+        let end = std.num.min(slash, url.find_from("?", hfirst) ?? url.len())
+        let next = hfirst
         while (try url.find_from("@", next)) is .Ok(i) && i < end { next = i + 1 }
-        if next > frag { frag = url.find_from("#", next) ?? url.len() }
+        if next > hfirst {
+            at = next - start
+            host_start = start + at
+        }
     }
-    let query = url.find_from("?", start) ?? frag
+    let frag = url.find_from("#", host_start) ?? url.len()
+    let query = url.find_from("?", host_start) ?? frag
     if query > frag { query = frag }
-    let path = url.find_from("/", start) ?? query
+    let path = url.find_from("/", host_start) ?? query
     if path > query { path = query }
     let host = url[start..std.num.max(start, path)].clone()
     let out = url[0..start].clone()
-    let at: u64 = 0
-    while (try host.find_from("@", at)) is .Ok(i) { at = i + 1 }
+    if at == 0 {
+        while (try host.find_from("@", at)) is .Ok(i) { at = i + 1 }
+    }
     if at > 0 {
         let user = host[0..at - 1].clone()
         let colon = user.find(":") ?? user.len()
