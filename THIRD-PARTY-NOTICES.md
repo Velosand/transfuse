@@ -28,7 +28,7 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-Blood's own notices: https://github.com/anomalyco/blood/blob/v0.0.25/THIRD-PARTY-NOTICES.md
+Blood's own notices: https://github.com/anomalyco/blood/blob/v0.0.30/THIRD-PARTY-NOTICES.md
 
 ## Unicode data, used by Blood
 

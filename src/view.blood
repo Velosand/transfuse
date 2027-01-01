@@ -1482,9 +1482,10 @@ priv fn choice(p: Paint, mut v: ui.View<Msg>, key: str, name: str, about: str, m
         font: ui.Font.sized(13.0, ui.FACE_MEDIUM), color: .Some(rgb(p.ink)), bg: .Some(rgb(p.panel)), hover_bg: .Some(rgb(p.edge)), pressed_bg: .Some(rgb(p.edge))
         border: .Some(rgb(p.edge)), border_w: 1.0, radius: 8.0, pad: ui.Insets { left: 14.0, top: 10.0, right: 14.0, bottom: 28.0 }
     })
-    v.stack(key, ui.Box { h: .Fixed(56.0), max_w: 460.0 }) { mut v =>
+    v.stack(key, ui.Box { min_h: 56.0, max_w: 460.0 }) { mut v =>
         v.button_box("action", name, .Fill, .Fill, look, move msg)
-        v.row("about", ui.Box { h: .Fill, align: .End, style: v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 0.0, right: 14.0, bottom: 10.0 } }) }) { mut v =>
+        // It starts under the name, and the box grows if it needs more lines.
+        v.col("about", ui.Box { style: v.style(ui.Style { pad: ui.Insets { left: 14.0, top: 31.0, right: 14.0, bottom: 10.0 } }) }) { mut v =>
             v.decorative()
             v.text("line", about, v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
         }

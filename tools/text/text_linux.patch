@@ -1,37 +1,42 @@
 --- a/text_linux.c
 +++ b/text_linux.c
-@@ -22,6 +22,7 @@
- #include FT_TRUETYPE_TABLES_H
+@@ -24,6 +24,7 @@
  #include <hb.h>
  #include <hb-ft.h>
+ #include "hb_linux.h"
 +#include "bidi.h"
  
  #define FONT_CACHE   96u
  // The glyph map is open-addressed; GLYPH_BITS sizes it, a power of two.
-@@ -42,8 +43,10 @@
- #define GLYPH_MAX_PX        (UI_ATLAS_DIM - 3u)
+@@ -44,9 +45,11 @@
+ #define COLOR_GLYPH_MAX_PX  (UI_COLOR_ATLAS_DIM - 3u)
  // Above 128 px, keep one raster per glyph instead of four subpixel bins (matches metal_mac.m).
  #define GLYPH_SINGLE_BIN_PX 128u
--// The fallback face takes the slot after the last registrable one.
-+// The fallback faces take the slots after the last registrable one.
- #define FALLBACK_SLOT UI_FACE_SLOTS
+-// The fallback and color-emoji faces take the slots after the last registrable one.
+-#define FALLBACK_SLOT UI_FACE_SLOTS
+-#define EMOJI_SLOT    (UI_FACE_SLOTS + 1u)
++// The color-emoji face and the fallback faces take the slots after the last registrable one.
++#define EMOJI_SLOT    UI_FACE_SLOTS
++#define FALLBACK_SLOT (UI_FACE_SLOTS + 1u)
 +#define FALLBACK_CAP  32u
 +#define FOUND_CAP     1024u
  
  // Where a face slot's glyphs come from: a font file and the face inside it.
  typedef struct {
-@@ -72,21 +75,26 @@
+@@ -78,23 +81,29 @@
      bool     used;
  } GlyphEntry;
  
--// One shaped glyph: its id in its face (the fallback face when fb), its advance and offsets in pixels.
-+// One shaped glyph: its id in the face of slot, its advance and offsets in pixels.
+-// One shaped glyph: its id in its face (fallback when fb, color emoji when emoji), advance and offsets in px.
++// One shaped glyph: its id in the face of slot (color emoji when emoji), advance and offsets in px.
  typedef struct {
      uint32_t gid;
      uint32_t cluster;
      float    adv, dx, dy;
 -    bool     fb;
 +    uint32_t slot;
+     bool     emoji;
+     bool     blank;
  } Shaped;
  
 -// One cached shaped run: keyed by (font_key, fb_key, byte_len, bytes[0..byte_len]).
@@ -39,6 +44,7 @@
 +typedef struct {
 +    uint32_t    from, to, slot;
 +    hb_script_t script;
++    bool        emoji;
 +} Piece;
 +
 +// One cached shaped run: keyed by (font_key, byte_len, bytes[0..byte_len]).
@@ -51,7 +57,7 @@
      uint32_t byte_len;
      uint32_t glyph_count;
      float    width_px;
-@@ -106,7 +114,16 @@
+@@ -114,7 +123,16 @@
      FT_Library   ft;
      float        scale;
      FaceFile     faces[UI_FACE_SLOTS];
@@ -66,73 +72,61 @@
 +    uint8_t     *levels, *piece_levels;
 +    Piece       *pieces;
 +    uint32_t     line_cap;
+     FaceFile     emoji;
      SizedFont    fonts[FONT_CACHE];
-     uint64_t     clock;
-     GlyphEntry   glyphs[GLYPH_CAP];
-@@ -204,10 +221,11 @@
-     fc_find(FC_FAMILY, "monospace", FC_WEIGHT_REGULAR, false, &t->faces[UI_FACE_MONO]);
-     fc_find(FC_FAMILY, "sans-serif", FC_WEIGHT_LIGHT, false, &t->faces[UI_FACE_LIGHT]);
-     fc_find(FC_FAMILY, "monospace", FC_WEIGHT_REGULAR, false, &t->faces[UI_FACE_TABULAR_MONO]);
--    if (!fc_find(FC_FAMILY, "DejaVu Sans", FC_WEIGHT_REGULAR, true, &t->fallback) &&
--        !fc_find(FC_FAMILY, "Noto Sans", FC_WEIGHT_REGULAR, true, &t->fallback)) {
+     SizedFont   *cur_emoji;
+@@ -200,10 +218,11 @@
+     fc_find_family("monospace", FC_WEIGHT_REGULAR, false, &t->faces[UI_FACE_MONO]);
+     fc_find_family("sans-serif", FC_WEIGHT_LIGHT, false, &t->faces[UI_FACE_LIGHT]);
+     fc_find_family("monospace", FC_WEIGHT_REGULAR, false, &t->faces[UI_FACE_TABULAR_MONO]);
+-    if (!fc_find_family("DejaVu Sans", FC_WEIGHT_REGULAR, true, &t->fallback) &&
+-        !fc_find_family("Noto Sans", FC_WEIGHT_REGULAR, true, &t->fallback)) {
 -        t->fallback = t->faces[0];
-+    if (!fc_find(FC_FAMILY, "DejaVu Sans", FC_WEIGHT_REGULAR, true, &t->fallback[0]) &&
-+        !fc_find(FC_FAMILY, "Noto Sans", FC_WEIGHT_REGULAR, true, &t->fallback[0])) {
++    if (!fc_find_family("DejaVu Sans", FC_WEIGHT_REGULAR, true, &t->fallback[0]) &&
++        !fc_find_family("Noto Sans", FC_WEIGHT_REGULAR, true, &t->fallback[0])) {
 +        t->fallback[0] = t->faces[0];
      }
 +    t->fallbacks = 1u;
-     if (!t->faces[0].set) {
-         fprintf(stderr, "ui text: Fontconfig found no sans-serif face\n");
-         ui_text_destroy(t);
-@@ -225,6 +243,7 @@
+     if (ui_fc_find_emoji(t->emoji.path, sizeof(t->emoji.path), &t->emoji.index, NULL)) {
+         t->emoji.set = true;
+     }
+@@ -225,6 +244,7 @@
      if (t->buf) hb_buffer_destroy(t->buf);
      if (t->ft) FT_Done_FreeType(t->ft);
      free(t->shaped);
 +    free(t->cps); free(t->offs); free(t->order); free(t->levels); free(t->piece_levels); free(t->pieces);
+     free(t->color_atlas);
      free(t->atlas);
      forget_shapes(t);
-     free(t);
-@@ -278,20 +297,14 @@
- 
- // Slot 'slot' at 'size_milli', made on first use and kept in a small LRU; a slot nobody filled
- // is the regular sans.
--static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
--    // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
--    if (!t || size_milli == 0u) return NULL;
-+static SizedFont *font_at(UiText *t, uint32_t slot, uint32_t px_q4) {
-     const FaceFile *ff;
--    if (slot == FALLBACK_SLOT) {
+@@ -288,8 +308,8 @@
+     if (slot == EMOJI_SLOT) {
+         if (!t->emoji.set) return NULL;
+         ff = &t->emoji;
+-    } else if (slot == FALLBACK_SLOT) {
 -        ff = &t->fallback;
-+    if (slot >= FALLBACK_SLOT && slot < FALLBACK_SLOT + t->fallbacks) {
++    } else if (slot >= FALLBACK_SLOT && slot < FALLBACK_SLOT + t->fallbacks) {
 +        ff = &t->fallback[slot - FALLBACK_SLOT];
      } else {
          if (slot >= UI_FACE_SLOTS || !t->faces[slot].set) slot = 0;
          ff = &t->faces[slot];
-     }
--    float pt = (float)size_milli / 16.0f;
--    if (pt < 6.0f) pt = 6.0f;
--    float q4 = roundf(pt * t->scale * 4.0f);
--    uint32_t px_q4 = q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4);
-     uint32_t key = (slot << 16) | px_q4;
-     uint32_t free_ix = FONT_CACHE, cold = FONT_CACHE;
-     for (uint32_t i = 0; i < FONT_CACHE; i++) {
-@@ -348,6 +361,15 @@
-     return f;
+@@ -368,14 +388,13 @@
+     return get_font_q4(t, slot, px_q4);
  }
  
-+static SizedFont *get_font(UiText *t, uint32_t slot, uint16_t size_milli) {
-+    // A zero size is the invalid/non-positive sentinel: draw nothing, never clamp up to 6 pt.
-+    if (!t || size_milli == 0u) return NULL;
-+    float pt = (float)size_milli / 16.0f;
-+    if (pt < 6.0f) pt = 6.0f;
-+    float q4 = roundf(pt * t->scale * 4.0f);
-+    return font_at(t, slot, q4 < 24.0f ? 24u : (q4 > 65535.0f ? 65535u : (uint32_t)q4));
-+}
-+
- static const GlyphEntry *raster(UiText *t, SizedFont *f, uint32_t gid, uint32_t subbin) {
-     // slot and size 25 bits | glyph 24 | subpixel bin 2.
-     uint64_t key = ((uint64_t)f->key << 26) | ((uint64_t)(gid & 0xFFFFFFu) << 2) | (uint64_t)(subbin & 3u);
-@@ -411,9 +433,9 @@
+-// Lazily loads the color emoji face matching f's pixel size without evicting f or fb.
+-static SizedFont *get_emoji_font(UiText *t, SizedFont *f, SizedFont *fb) {
++// Lazily loads the color emoji face matching f's pixel size without evicting f.
++static SizedFont *get_emoji_font(UiText *t, SizedFont *f) {
+     if (!t || !t->emoji.set || !f) return NULL;
+     uint32_t px_q4 = f->key & 0xFFFFu;
+     uint32_t want = (EMOJI_SLOT << 16) | px_q4;
+     if (t->cur_emoji && t->cur_emoji->used && t->cur_emoji->key == want) return t->cur_emoji;
+     f->last_use = ++t->clock;
+-    if (fb && fb->used) fb->last_use = ++t->clock;
+     t->cur_emoji = get_font_q4(t, EMOJI_SLOT, px_q4);
+     return t->cur_emoji;
+ }
+@@ -571,9 +590,9 @@
      return e;
  }
  
@@ -144,7 +138,7 @@
      for (uint32_t b = 0; b < 8u; b++) {
          h = (h ^ ((hdr >> (b * 8u)) & 0xFFuLL)) * 0x00000100000001b3uLL;
      }
-@@ -446,24 +468,128 @@
+@@ -606,24 +625,154 @@
      return need;
  }
  
@@ -162,7 +156,7 @@
 +    if (t->found[at].cp == c) return t->found[at].slot;
 +    uint32_t slot = 0;
 +    for (uint32_t i = 0; i < t->fallbacks && !slot; i++) {
-+        SizedFont *f = font_at(t, FALLBACK_SLOT + i, px_q4);
++        SizedFont *f = get_font_q4(t, FALLBACK_SLOT + i, px_q4);
 +        if (f && FT_Get_Char_Index(f->ft, c)) slot = FALLBACK_SLOT + i;
 +    }
 +    FcPattern *pat = !slot && t->fallbacks < FALLBACK_CAP ? FcPatternCreate() : NULL;
@@ -188,7 +182,7 @@
 +            snprintf(ff->path, sizeof(ff->path), "%s", (const char *)file);
 +            ff->set = true;
 +            slot = FALLBACK_SLOT + t->fallbacks++;
-+            if (!font_at(t, slot, px_q4)) { t->fallbacks--; slot = 0; }
++            if (!get_font_q4(t, slot, px_q4)) { t->fallbacks--; slot = 0; }
 +        }
 +        if (m) FcPatternDestroy(m);
 +    }
@@ -230,26 +224,52 @@
 +    }
 +    t->offs[n] = len;
 +    tf_levels(t->cps, t->levels, n);
-+    uint32_t pieces = 0;
++    uint32_t pieces = 0, emoji_end = 0;
 +    for (uint32_t i = 0; i < n; i++) {
 +        uint32_t c = t->cps[i], with = slot;
++        // An emoji in right-to-left text is a piece of its own, because its signs must stay in the order of the text.
++        bool emoji = false, starts = false;
 +        Piece *last = pieces ? &t->pieces[pieces - 1u] : NULL;
 +        if (c >= 0x80u) {
-+            if (last && is_mark(c)) with = last->slot;
-+            else if (!FT_Get_Char_Index(f->ft, c)) { with = find_fallback(t, c, px_q4); if (!with) with = slot; }
++            bool missing = !FT_Get_Char_Index(f->ft, c);
++            // An emoji with all its signs stays with the asked face. shape() draws it with the color font.
++            if (t->emoji.set && t->offs[i] >= emoji_end) {
++                uint32_t end = ui_emoji_span_end(s, len, t->offs[i], missing);
++                if (end) { emoji_end = end; starts = true; }
++            }
++            emoji = t->offs[i] < emoji_end && (t->levels[i] & 1u);
++            if (t->offs[i] < emoji_end) with = slot;
++            else if (last && is_mark(c)) with = last->slot;
++            else if (missing) { with = find_fallback(t, c, px_q4); if (!with) with = slot; }
 +        }
 +        hb_script_t script = hb_unicode_script(hb_unicode_funcs_get_default(), c);
 +        bool any = script == HB_SCRIPT_COMMON || script == HB_SCRIPT_INHERITED || script == HB_SCRIPT_UNKNOWN;
-+        if (last && last->slot == with && t->piece_levels[pieces - 1u] == t->levels[i] && (any || last->script == HB_SCRIPT_COMMON || last->script == script)) {
++        if (last && last->slot == with && last->emoji == emoji && !(emoji && starts) && t->piece_levels[pieces - 1u] == t->levels[i] && (any || last->script == HB_SCRIPT_COMMON || last->script == script)) {
 +            if (!any) last->script = script;
 +            last->to = t->offs[i + 1u];
 +            continue;
 +        }
-+        t->pieces[pieces] = (Piece){ .from = t->offs[i], .to = t->offs[i + 1u], .slot = with, .script = any ? HB_SCRIPT_COMMON : script };
++        t->pieces[pieces] = (Piece){ .from = t->offs[i], .to = t->offs[i + 1u], .slot = with, .script = any ? HB_SCRIPT_COMMON : script, .emoji = emoji };
 +        t->piece_levels[pieces++] = t->levels[i];
 +    }
 +    tf_order(t->piece_levels, t->order, pieces);
 +    return pieces;
++}
++
++// As ui_hb_shape_utf8, for a part of a line. HarfBuzz gets the whole line, so a letter at the end of a piece still joins the next one.
++static void shape_piece(UiText *t, SizedFont *f, const uint8_t *s, uint32_t len, const Piece *at, bool rtl) {
++    static const hb_feature_t separate[2] = {
++        { HB_TAG('l', 'i', 'g', 'a'), 0u, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
++        { HB_TAG('c', 'l', 'i', 'g'), 0u, HB_FEATURE_GLOBAL_START, HB_FEATURE_GLOBAL_END },
++    };
++    hb_buffer_clear_contents(t->buf);
++    hb_buffer_set_cluster_level(t->buf, HB_BUFFER_CLUSTER_LEVEL_MONOTONE_CHARACTERS);
++    hb_buffer_add_utf8(t->buf, (const char *)s, (int)len, at->from, (int)(at->to - at->from));
++    hb_buffer_set_direction(t->buf, rtl ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
++    hb_buffer_set_script(t->buf, at->script);
++    hb_buffer_set_language(t->buf, hb_language_get_default());
++    bool fixed = FT_IS_FIXED_WIDTH(f->ft) && !f->is_color;
++    hb_shape(f->hb, t->buf, fixed ? separate : NULL, fixed ? 2u : 0u);
 +}
 +
 +// Shapes 'len' bytes; a glyph 'f' lacks comes from a fallback face. Answers the glyph count
@@ -278,67 +298,215 @@
                  memcmp(shape_entry_bytes(&set[way]), s, (size_t)len) == 0) {
                  set[way].last_use = ++t->clock;
                  *width_px = set[way].width_px;
-@@ -477,32 +603,35 @@
+@@ -637,107 +786,121 @@
              }
          }
      }
--    hb_buffer_clear_contents(t->buf);
--    // HarfBuzz's UTF-8 entry points take int lengths; a run longer than int can hold is cut there.
--    int hb_len = len > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)len;
--    hb_buffer_add_utf8(t->buf, (const char *)s, hb_len, 0, hb_len);
--    hb_buffer_guess_segment_properties(t->buf);
--    hb_shape(f->hb, t->buf, NULL, 0);
+-    ui_hb_shape_utf8(f->hb, f->ft, t->buf, s, len);
 -    unsigned int count = 0;
 -    const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &count);
 -    const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &count);
--    uint32_t n = ensure_shaped(t, (uint32_t)count);
+-    (void)ensure_shaped(t, (uint32_t)count);
+     bool has_emoji = t->emoji.set && t->emoji_buf != NULL;
+-    uint32_t failed_emoji_start = 0u;
+-    uint32_t failed_emoji_end = 0u;
+     bool truncated = false;
+     uint32_t n = 0u;
      float w = 0.0f;
--    for (uint32_t i = 0; i < n; i++) {
+-    for (uint32_t i = 0; i < (uint32_t)count; ) {
 -        Shaped g = {
 -            .gid = info[i].codepoint, .cluster = info[i].cluster,
--            .adv = (float)pos[i].x_advance / 64.0f,
--            .dx = (float)pos[i].x_offset / 64.0f, .dy = (float)pos[i].y_offset / 64.0f,
--            .fb = false,
+-            .adv = ((float)pos[i].x_advance / 64.0f) * f->bitmap_scale,
+-            .dx = ((float)pos[i].x_offset / 64.0f) * f->bitmap_scale,
+-            .dy = ((float)pos[i].y_offset / 64.0f) * f->bitmap_scale,
 -        };
--        if (g.gid == 0 && fb) {
--            FT_UInt fg = FT_Get_Char_Index(fb->ft, ui_utf8_scalar_at(s, len, g.cluster));
--            if (fg && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
--                g = (Shaped){ .gid = fg, .cluster = g.cluster, .adv = (float)fb->ft->glyph->advance.x / 64.0f, .fb = true };
--            }
-+    uint32_t n = 0, count = 0;
-+    uint32_t pieces = split_line(t, f, s, len);
-+    for (uint32_t p = 0; p < pieces; p++) {
+-        uint8_t ch = g.cluster < len ? s[g.cluster] : 0u;
+-        if (ch == '\t' || ch == '\r' || ch == '\n') {
+-            // Render tabs as a single blank space and suppress CR/LF so they never draw .notdef.
+-            float adv = 0.0f;
+-            if (ch == '\t') {
+-                hb_font_t *shb = f->hb;
+-                float ssc = f->bitmap_scale;
+-                hb_codepoint_t sg = 0;
+-                if (!hb_font_get_nominal_glyph(shb, ' ', &sg) && fb) {
+-                    shb = fb->hb;
+-                    ssc = fb->bitmap_scale;
+-                    if (!hb_font_get_nominal_glyph(shb, ' ', &sg)) sg = 0;
++    SizedFont *asked = f;
++    uint32_t px_q4 = f->key & 0xFFFFu, pieces = split_line(t, f, s, len);
++    for (uint32_t p = 0; p < pieces && !truncated; p++) {
 +        const Piece *at = &t->pieces[t->order[p]];
-+        SizedFont *with = at->slot == f->key >> 16 ? f : font_at(t, at->slot, f->key & 0xFFFFu);
-+        if (!with) continue;
-+        hb_buffer_clear_contents(t->buf);
-+        // HarfBuzz gets the whole line, so a letter at the end of a piece still joins the next one.
-+        hb_buffer_add_utf8(t->buf, (const char *)s, (int)len, at->from, (int)(at->to - at->from));
-+        hb_buffer_set_direction(t->buf, t->piece_levels[t->order[p]] & 1u ? HB_DIRECTION_RTL : HB_DIRECTION_LTR);
-+        hb_buffer_set_script(t->buf, at->script);
-+        hb_buffer_set_language(t->buf, hb_language_get_default());
-+        hb_shape(with->hb, t->buf, NULL, 0);
-+        unsigned int got = 0;
-+        const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &got);
-+        const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &got);
-+        count += (uint32_t)got;
-+        uint32_t room = ensure_shaped(t, count);
-+        for (uint32_t i = 0; i < got && n < room; i++) {
++        bool rtl = (t->piece_levels[t->order[p]] & 1u) != 0u && !at->emoji;
++        f = at->slot == asked->key >> 16 ? asked : get_font_q4(t, at->slot, px_q4);
++        if (!f) continue;
++        shape_piece(t, f, s, len, at, rtl);
++        unsigned int count = 0;
++        const hb_glyph_info_t *info = hb_buffer_get_glyph_infos(t->buf, &count);
++        const hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(t->buf, &count);
++        (void)ensure_shaped(t, n + (uint32_t)count);
++        uint32_t failed_emoji_start = 0u;
++        uint32_t failed_emoji_end = 0u;
++        for (uint32_t i = 0; i < (uint32_t)count; ) {
 +            Shaped g = {
 +                .gid = info[i].codepoint, .cluster = info[i].cluster,
-+                .adv = (float)pos[i].x_advance / 64.0f,
-+                .dx = (float)pos[i].x_offset / 64.0f, .dy = (float)pos[i].y_offset / 64.0f,
++                .adv = ((float)pos[i].x_advance / 64.0f) * f->bitmap_scale,
++                .dx = ((float)pos[i].x_offset / 64.0f) * f->bitmap_scale,
++                .dy = ((float)pos[i].y_offset / 64.0f) * f->bitmap_scale,
 +                .slot = at->slot,
 +            };
++            uint8_t ch = g.cluster < len ? s[g.cluster] : 0u;
++            if (ch == '\t' || ch == '\r' || ch == '\n') {
++                // Render tabs as a single blank space and suppress CR/LF so they never draw .notdef.
++                float adv = 0.0f;
++                if (ch == '\t') {
++                    hb_font_t *shb = f->hb;
++                    float ssc = f->bitmap_scale;
++                    hb_codepoint_t sg = 0;
++                    SizedFont *fb = NULL;
++                    if (!hb_font_get_nominal_glyph(shb, ' ', &sg) && (fb = get_font_q4(t, FALLBACK_SLOT, px_q4))) {
++                        shb = fb->hb;
++                        ssc = fb->bitmap_scale;
++                        if (!hb_font_get_nominal_glyph(shb, ' ', &sg)) sg = 0;
++                    }
++                    if (sg != 0) adv = ((float)hb_font_get_glyph_h_advance(shb, sg) / 64.0f) * ssc;
+                 }
+-                if (sg != 0) adv = ((float)hb_font_get_glyph_h_advance(shb, sg) / 64.0f) * ssc;
+-            }
+-            g = (Shaped){ .cluster = g.cluster, .adv = adv, .blank = true };
+-        } else {
+-            if (has_emoji && !(g.cluster >= failed_emoji_start && g.cluster < failed_emoji_end)) {
+-                uint32_t b0 = g.cluster;
+-                uint32_t b1 = ui_emoji_span_end(s, len, b0, g.gid == 0u);
+-                uint32_t next_off = ui_utf8_next_off(s, len, b0);
+-                bool ltr_ok = i == 0u || info[i - 1u].cluster <= b0;
+-                if (b1 > b0 && (b1 == next_off || ltr_ok)) {
+-                    SizedFont *ef = get_emoji_font(t, f, fb);
+-                    if (ef) {
+-                        ui_hb_shape_utf8(ef->hb, ef->ft, t->emoji_buf, s + b0, b1 - b0);
+-                        unsigned int en = 0;
+-                        const hb_glyph_info_t *ei = hb_buffer_get_glyph_infos(t->emoji_buf, &en);
+-                        const hb_glyph_position_t *ep = hb_buffer_get_glyph_positions(t->emoji_buf, &en);
+-                        uint32_t fail_end = ui_emoji_shape_fail_end(ei, en, s + b0, b1 - b0);
+-                        if (fail_end == 0u) {
+-                            for (unsigned int k = 0; k < en; k++) {
+-                                if (n == UINT32_MAX || ensure_shaped(t, n + 1u) <= n) {
+-                                    truncated = true;
+-                                    break;
++                g = (Shaped){ .cluster = g.cluster, .adv = adv, .blank = true };
++            } else {
++                if (has_emoji && !(g.cluster >= failed_emoji_start && g.cluster < failed_emoji_end)) {
++                    uint32_t b0 = g.cluster;
++                    uint32_t b1 = ui_emoji_span_end(s, len, b0, g.gid == 0u);
++                    uint32_t next_off = ui_utf8_next_off(s, len, b0);
++                    bool ltr_ok = i == 0u || info[i - 1u].cluster <= b0;
++                    if (b1 > b0 && (b1 == next_off || ltr_ok)) {
++                        SizedFont *ef = get_emoji_font(t, f);
++                        if (ef) {
++                            ui_hb_shape_utf8(ef->hb, ef->ft, t->emoji_buf, s + b0, b1 - b0);
++                            unsigned int en = 0;
++                            const hb_glyph_info_t *ei = hb_buffer_get_glyph_infos(t->emoji_buf, &en);
++                            const hb_glyph_position_t *ep = hb_buffer_get_glyph_positions(t->emoji_buf, &en);
++                            uint32_t fail_end = ui_emoji_shape_fail_end(ei, en, s + b0, b1 - b0);
++                            if (fail_end == 0u) {
++                                for (unsigned int k = 0; k < en; k++) {
++                                    if (n == UINT32_MAX || ensure_shaped(t, n + 1u) <= n) {
++                                        truncated = true;
++                                        break;
++                                    }
++                                    Shaped eg = { .cluster = b0 + ei[k].cluster };
++                                    if (ei[k].codepoint == 0u) {
++                                        eg.blank = true;
++                                    } else {
++                                        eg.gid = ei[k].codepoint;
++                                        eg.adv = ((float)ep[k].x_advance / 64.0f) * ef->bitmap_scale;
++                                        eg.dx = ((float)ep[k].x_offset / 64.0f) * ef->bitmap_scale;
++                                        eg.dy = ((float)ep[k].y_offset / 64.0f) * ef->bitmap_scale;
++                                        eg.emoji = true;
++                                    }
++                                    t->shaped[n++] = eg;
++                                    w += eg.adv;
+                                 }
+-                                Shaped eg = { .cluster = b0 + ei[k].cluster };
+-                                if (ei[k].codepoint == 0u) {
+-                                    eg.blank = true;
+-                                } else {
+-                                    eg.gid = ei[k].codepoint;
+-                                    eg.adv = ((float)ep[k].x_advance / 64.0f) * ef->bitmap_scale;
+-                                    eg.dx = ((float)ep[k].x_offset / 64.0f) * ef->bitmap_scale;
+-                                    eg.dy = ((float)ep[k].y_offset / 64.0f) * ef->bitmap_scale;
+-                                    eg.emoji = true;
+-                                }
+-                                t->shaped[n++] = eg;
+-                                w += eg.adv;
++                                if (truncated) break;
++                                i++;
++                                while (i < (uint32_t)count && info[i].cluster >= b0 && info[i].cluster < b1) i++;
++                                continue;
+                             }
+-                            if (truncated) break;
+-                            i++;
+-                            while (i < (uint32_t)count && info[i].cluster >= b0 && info[i].cluster < b1) i++;
+-                            continue;
++                            failed_emoji_start = b0;
++                            failed_emoji_end = b0 + fail_end;
+                         }
+-                        failed_emoji_start = b0;
+-                        failed_emoji_end = b0 + fail_end;
+                     }
+                 }
+-            }
+-            if (g.gid == 0u) {
+-                uint32_t cp = ui_utf8_scalar_at(s, len, g.cluster);
+-                if (ui_is_emoji_ignorable(cp)) {
+-                    g = (Shaped){ .cluster = g.cluster, .adv = 0.0f, .blank = true };
+-                } else if (fb) {
+-                    FT_UInt fg = FT_Get_Char_Index(fb->ft, cp);
+-                    if (fg && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
+-                        g = (Shaped){
+-                            .gid = fg, .cluster = g.cluster,
+-                            .adv = ((float)fb->ft->glyph->advance.x / 64.0f) * fb->bitmap_scale,
+-                            .fb = true,
+-                        };
++                if (g.gid == 0u) {
++                    uint32_t cp = ui_utf8_scalar_at(s, len, g.cluster);
++                    if (ui_is_emoji_ignorable(cp)) {
++                        g = (Shaped){ .cluster = g.cluster, .adv = 0.0f, .blank = true };
++                    } else if (cp >= 0x80u) {
++                        // Only for an emoji that the color font lacks. split_line found a font for the other letters.
++                        uint32_t slot = find_fallback(t, cp, px_q4);
++                        SizedFont *fb = slot ? get_font_q4(t, slot, px_q4) : NULL;
++                        FT_UInt fg = fb ? FT_Get_Char_Index(fb->ft, cp) : 0u;
++                        if (fg && FT_Load_Glyph(fb->ft, fg, FT_LOAD_DEFAULT | FT_LOAD_TARGET_LIGHT) == 0) {
++                            g = (Shaped){
++                                .gid = fg, .cluster = g.cluster,
++                                .adv = ((float)fb->ft->glyph->advance.x / 64.0f) * fb->bitmap_scale,
++                                .slot = slot,
++                            };
++                        }
+                     }
+                 }
+             }
++            if (n == UINT32_MAX || ensure_shaped(t, n + 1u) <= n) {
++                truncated = true;
++                break;
++            }
 +            t->shaped[n++] = g;
 +            w += g.adv;
++            i++;
          }
--        t->shaped[i] = g;
+-        if (n == UINT32_MAX || ensure_shaped(t, n + 1u) <= n) {
+-            truncated = true;
+-            break;
+-        }
+-        t->shaped[n++] = g;
 -        w += g.adv;
+-        i++;
      }
++    f = asked;
      *width_px = w;
-     if (cacheable && victim && count <= SHAPE_CACHE_MAX_GLYPHS && n == count) {
-@@ -515,7 +644,7 @@
+     if (cacheable && victim && !truncated && n <= SHAPE_CACHE_MAX_GLYPHS) {
+         size_t glyph_bytes = (size_t)n * sizeof(Shaped);
+@@ -749,7 +912,7 @@
              free(victim->buf);
              *victim = (ShapeEntry){
                  .hash = key_hash, .last_use = ++t->clock,
@@ -347,20 +515,20 @@
                  .byte_len = len, .glyph_count = n, .width_px = w,
                  .buf = raw, .used = true,
              };
-@@ -568,21 +697,43 @@
+@@ -818,24 +981,43 @@
  }
  
  // Shaped glyphs [i0, i1) from pen x_px on the baseline base_px.
 -static void emit_range(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const Shaped *shaped, uint32_t i0, uint32_t i1, float x_px, float base_px) {
 +static void emit_range(UiText *t, Emit *em, SizedFont *f, const Shaped *shaped, uint32_t i0, uint32_t i1, float x_px, float base_px) {
      float pen = x_px;
-+    SizedFont *with = f;
      for (uint32_t i = i0; i < i1; i++) {
          const Shaped *g = &shaped[i];
--        emit_glyph(t, em, g->fb ? fb : f, g->gid, pen + g->dx, base_px, g->dy);
-+        if (with->key >> 16 != g->slot) with = font_at(t, g->slot, f->key & 0xFFFFu);
-+        if (!with) with = f;
-+        else emit_glyph(t, em, with, g->gid, pen + g->dx, base_px, g->dy);
+         if (!g->blank) {
+-            SizedFont *gf = g->emoji ? get_emoji_font(t, f, fb) : (g->fb ? fb : f);
++            SizedFont *gf = g->emoji ? get_emoji_font(t, f) : (g->slot == f->key >> 16 ? f : get_font_q4(t, g->slot, f->key & 0xFFFFu));
+             if (gf) emit_glyph(t, em, gf, g->gid, pen + g->dx, base_px, g->dy);
+         }
          pen += g->adv;
      }
  }
@@ -395,91 +563,107 @@
      uint32_t keep = n;
      uint32_t ell = 0;
      if (tw > (tr->rect[2] + 1.0f) * sc && tr->rect[2] > 20.0f) {
-@@ -602,7 +753,7 @@
-     float base = ((tr->align & UI_RUN_TRIM_CAP) != 0u && f->cap_px > 0.0f)
-         ? (tr->rect[1] * sc + (tr->rect[3] * sc + f->cap_px) * 0.5f)
-         : (tr->rect[1] * sc + (tr->rect[3] * sc + f->ascent_px - f->descent_px) * 0.5f);
+@@ -851,7 +1033,7 @@
+     float ox = box_x + ui_align_offset(tr->align, box_w, tw);
+     float base = ui_single_line_baseline(
+         tr, sc, f->ascent_px, f->descent_px, f->line_px, f->cap_px);
 -    emit_range(t, em, f, fb, shaped, 0, keep, ox, base);
 +    emit_range(t, em, f, shaped, 0, keep, ox, base);
      if (keep < n && ell) {
          float pen = ox;
          for (uint32_t i = 0; i < keep; i++) pen += shaped[i].adv;
-@@ -611,7 +762,7 @@
- }
+@@ -861,7 +1043,7 @@
  
  // A run taller than 2.2 lines: each paragraph wrapped greedily at its spaces.
--static void emit_wrapped(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, const TextRun *tr) {
-+static void emit_wrapped(UiText *t, Emit *em, SizedFont *f, const uint8_t *s, uint32_t len, const TextRun *tr) {
+ // Returns the number of lines visited; when em is NULL, counts lines without rasterizing.
+-static uint32_t emit_wrapped(UiText *t, Emit *em, SizedFont *f, SizedFont *fb, const uint8_t *s, uint32_t len, const TextRun *tr) {
++static uint32_t emit_wrapped(UiText *t, Emit *em, SizedFont *f, const uint8_t *s, uint32_t len, const TextRun *tr) {
      float sc = t->scale;
      float box_x = tr->rect[0] * sc, box_w = tr->rect[2] * sc;
-     float bottom = (tr->rect[1] + tr->rect[3]) * sc;
-@@ -624,7 +775,29 @@
-         while (p1 < len && s[p1] != '\n') p1++;
+     float top = tr->rect[1] * sc;
+@@ -886,9 +1068,37 @@
+         while (p1 < len && s[p1] != '\n' && s[p1] != '\r') p1++;
          float pw = 0.0f;
          const Shaped *shaped = NULL;
 -        uint32_t n = p1 > p0 ? shape(t, f, fb, s + p0, p1 - p0, &pw, &shaped) : 0u;
++        uint32_t n = 0u;
 +        // The glyphs of a line with right-to-left text aren't in the order of the text. So each line is cut from the text first.
-+        if (has_rtl(s + p0, p1 - p0)) {
-+            for (uint32_t from = p0; from < p1;) {
-+                if (base + f->descent_px > bottom + 0.5f || lines >= MAX_LINES) return;
-+                uint32_t to = from, next = p1;
-+                for (uint32_t i = from + 1u; i <= p1; i++) {
-+                    if (i < p1 && s[i] != ' ') continue;
-+                    shape(t, f, s + from, i - from, &pw, &shaped);
-+                    if (pw > box_w && to > from) break;
-+                    to = i;
-+                    next = i + 1u;
-+                }
-+                uint32_t n = shape(t, f, s + from, to - from, &pw, &shaped);
-+                emit_range(t, em, f, shaped, 0, n, box_x, base);
-+                lines++;
-+                base += pitch;
-+                from = next;
++        bool rtl = has_rtl(s + p0, p1 - p0);
++        for (uint32_t from = p0; rtl && from < p1;) {
++            if (line_idx == UINT32_MAX || (em && em->n >= em->cap)) return line_idx;
++            if (explicit_pitch) {
++                double rel_end = untrimmed
++                    ? ((double)line_idx + 1.0) * (double)pitch
++                    : (double)line_idx * (double)pitch + (double)nat_px;
++                if (!(rel_end <= rel_bottom)) return line_idx;
++                base = base0 + (float)line_idx * pitch;
++            } else if (base + f->descent_px > bottom + 0.5f) {
++                return line_idx;
 +            }
-+            if (p1 >= len) break;
-+            p0 = p1 + 1u;
-+            continue;
++            uint32_t to = from, next = p1;
++            for (uint32_t i = from + 1u; i <= p1; i++) {
++                if (i < p1 && s[i] != ' ') continue;
++                shape(t, f, s + from, i - from, &pw, &shaped);
++                if (pw > box_w && to > from) break;
++                to = i;
++                next = i + 1u;
++            }
++            n = shape(t, f, s + from, to - from, &pw, &shaped);
++            if (em) emit_range(t, em, f, shaped, 0, n, box_x + ui_align_offset(tr->align & 0x03u, box_w, pw), base);
++            if (!explicit_pitch) base += pitch;
++            line_idx++;
++            from = next;
 +        }
-+        uint32_t n = p1 > p0 ? shape(t, f, s + p0, p1 - p0, &pw, &shaped) : 0u;
++        if (!rtl && p1 > p0) n = shape(t, f, s + p0, p1 - p0, &pw, &shaped);
          uint32_t start = 0;
-         do {
-             if (base + f->descent_px > bottom + 0.5f || lines >= MAX_LINES) return;
-@@ -644,7 +817,7 @@
+-        do {
++        if (!rtl) do {
+             if (line_idx == UINT32_MAX || (em && em->n >= em->cap)) return line_idx;
+             if (explicit_pitch) {
+                 double rel_end = untrimmed
+@@ -938,7 +1148,7 @@
+                     ox += ui_align_offset(al, box_w, lw);
+                     if (trim_start < end && isfinite(lead_w)) ox -= lead_w;
+                 }
+-                emit_range(t, em, f, fb, shaped, start, end, ox, base);
++                emit_range(t, em, f, shaped, start, end, ox, base);
              }
-             uint32_t end = i, next = i;
-             if (i < n && brk != UINT32_MAX && brk > start) { end = brk; next = brk + 1; }
--            emit_range(t, em, f, fb, shaped, start, end, box_x, base);
-+            emit_range(t, em, f, shaped, start, end, box_x, base);
-             lines++;
-             base += pitch;
-             start = next;
-@@ -725,7 +898,6 @@
-         if (!isfinite(cx) || !isfinite(cy) || !(cw > 0.5f) || !(ch > 0.5f)) continue;
+             if (!explicit_pitch) base += pitch;
+             line_idx++;
+@@ -1038,12 +1248,8 @@
          // Every text run requires a clip slot; fail closed (drop) when the clip table is full.
          if (!clips || !clip_count || *clip_count >= clip_cap) continue;
+         if (defer_vclip && em.n >= em.cap) continue;
 -        SizedFont *fb = get_font(t, FALLBACK_SLOT, tr->size_milli);
          SizedFont *f = get_font(t, tr->face, tr->size_milli);
          if (!f) continue;
-         uint32_t slot = (*clip_count)++;
-@@ -755,9 +927,6 @@
-             (_Float16)(srgb_to_lin(tr->rgba[0]) * a), (_Float16)(srgb_to_lin(tr->rgba[1]) * a),
-             (_Float16)(srgb_to_lin(tr->rgba[2]) * a), (_Float16)a,
-         };
 -        // Making f may have evicted fb; the fallback is optional, so look it up once more.
 -        if (fb && !fb->used) fb = get_font(t, FALLBACK_SLOT, tr->size_milli);
 -        if (fb == f) fb = NULL;
          const uint8_t *s = text_bytes + tr->byte_off;
          em.zoom = ui_run_scale(tr);
          em.zoom_y = ui_run_scale_y(tr, em.zoom);
-@@ -770,12 +939,23 @@
-             em.shift_y /= em.zoom_y;
+@@ -1069,7 +1275,7 @@
+                 f->ascent_px, f->descent_px, f->line_px, f->cap_px);
+             if (st == UI_VCLIP_DROP) continue;
+             if (st == UI_VCLIP_COUNT && !ui_vclip_apply_count(
+-                    &vp, emit_wrapped(t, NULL, f, fb, s, tr->byte_len, tr))) continue;
++                    &vp, emit_wrapped(t, NULL, f, s, tr->byte_len, tr))) continue;
          }
-         float size_pt = (float)tr->size_milli / 16.0f;
--        if ((tr->align & UI_RUN_TRIM_CAP) == 0u && tr->rect[3] > size_pt * 2.2f) emit_wrapped(t, &em, f, fb, s, tr->byte_len, tr);
+         ClipRect want_clip;
+         if (!ui_vclip_make_clip(&vp, &want_clip)) continue;
+@@ -1092,8 +1298,8 @@
+         em.glyph_y1_px = -INFINITY;
+         uint32_t g_start = em.n;
+         uint32_t drawn = 0u;
+-        if (wrapped) drawn = emit_wrapped(t, &em, f, fb, s, tr->byte_len, tr);
 -        else emit_line(t, &em, f, fb, s, tr->byte_len, tr);
-+        if ((tr->align & UI_RUN_TRIM_CAP) == 0u && tr->rect[3] > size_pt * 2.2f) emit_wrapped(t, &em, f, s, tr->byte_len, tr);
++        if (wrapped) drawn = emit_wrapped(t, &em, f, s, tr->byte_len, tr);
 +        else emit_line(t, &em, f, s, tr->byte_len, tr);
-     }
+         if (!ui_vclip_finish(&vp, em.n != g_start, drawn, &want_clip)) {
+             em.n = g_start;
+             continue;
+@@ -1108,6 +1314,17 @@
      return em.n - start;
  }
  

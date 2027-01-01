@@ -24,12 +24,14 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Changed
 
+- **0.36.0:** The app is built with Blood 0.0.30. On a Mac with Apple silicon it is 5% smaller and uses about 5 MB less memory. On Linux, emoji have colours if the computer has a font for them, such as Noto Color Emoji. Before, it was built with Blood 0.0.25, and emoji on Linux had one colour.
 - **0.35.0:** The Mac app uses less memory. It keeps two copies of the window's pixels instead of up to three, which saves 14 MB in the default window on a Retina screen and more in a larger one. Before, memory could go up by that much while the app was open, and stay there.
 - **0.32.0:** The Mac app is signed and checked by Apple, so it opens like any other app. There is also a `.dmg`: open it and drag Transfuse to Applications. Before, a Mac blocked a downloaded copy the first time, and you had to allow it in System Settings.
 
 ### Fixed
 
-- On Linux with GNOME, such as Ubuntu, the window has a title bar, so you can move, resize, maximise and close it with the mouse. GNOME doesn't draw one for apps that use Wayland, so the app now uses X11 there. If you set a scale such as 150%, text can look less sharp. On desktops that draw title bars on Wayland, such as KDE, nothing changes. Before, the window had no title bar and no edges to drag. Thanks to MarcDBehr for the report.
+- **0.36.0:** The box "Paste a curl command", which you see before you have any requests, is as tall as its text. Before, its description was drawn over its name in a narrow window, which showed most on Linux.
+- **0.36.0:** On Linux with GNOME, such as Ubuntu, the window has a title bar, so you can move, resize, maximise and close it with the mouse. GNOME doesn't draw one for apps that use Wayland, so the app now uses X11 there. If you set a scale such as 150%, text can look less sharp. On desktops that draw title bars on Wayland, such as KDE, nothing changes. Before, the window had no title bar and no edges to drag. Thanks to MarcDBehr for the report.
 - **0.35.0:** A pasted curl command can have options such as `--request=DELETE` and `--header="X-Id: 1"`, with a `=` before the value. Before, these options were left out, and the word after them could be taken for the address. Thanks to h4sec.
 - **0.35.0:** OAuth 2.0 sign-in works with a callback address on your computer that has a `?` or a `#` right after the port, such as `http://localhost:8425?a=1`. Before, the app said that the address can't be used. Thanks to h4sec.
 - **0.35.0:** A YAML file can have a text with two apostrophes in a list on one line, such as `['it''s ] ok']`. Before, the app could refuse a Bruno collection or an OpenAPI file because of it. Thanks to h4sec.

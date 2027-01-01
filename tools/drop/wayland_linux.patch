@@ -1,6 +1,6 @@
 --- a/wayland_linux.c
 +++ b/wayland_linux.c
-@@ -196,11 +196,44 @@
+@@ -346,11 +346,44 @@
      if (ml == 0u || ml >= dst_cap) return;
      memcpy(dst, mime, ml + 1u);
      *rank_io = rk;
@@ -42,12 +42,12 @@
      WlClipState *cs = (WlClipState *)d;
      if (!cs || !offer || !mime) return;
 +    if (strcmp(mime, DRAG_FILES) == 0) drag_offer = offer;
+     uint64_t tok = wl_clip_parse_self_mime(mime);
      for (uint32_t i = 0u; i < WL_CLIP_PENDING_CAP; i++) {
          if (cs->pending_offers[i].offer == offer) {
-             wl_clip_record_mime(cs->pending_offers[i].mime, WL_CLIP_MIME_CAP, &cs->pending_offers[i].rank, mime);
-@@ -259,6 +292,9 @@
+@@ -417,6 +450,9 @@
      if (id) {
-         (void)wl_clip_take_pending(cs, id, NULL, NULL);
+         (void)wl_clip_take_pending(cs, id, NULL, NULL, NULL);
          wl_data_offer_accept(id, ser, NULL);
 +        drag_serial = ser;
 +        drag_tries = id == drag_offer ? 5 : 0;
@@ -55,7 +55,7 @@
      }
  }
  
-@@ -268,12 +304,18 @@
+@@ -426,12 +462,18 @@
      if (cs && cs->dnd_offer) {
          wl_data_offer_destroy(cs->dnd_offer);
          cs->dnd_offer = NULL;

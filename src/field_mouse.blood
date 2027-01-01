@@ -12,7 +12,7 @@ pub struct FieldMouse {
 
 /// Follows the mouse after the events of a turn. `clicks` is how many clicks the system counted since the last turn, or 0
 /// if it doesn't say. Gives what is selected now, if that changed.
-pub fn FieldMouse.follow<M>(mut m: FieldMouse, mut w: ui.Scene<M>, clicks: u32, now_ns: u64) -> Option<ui.FieldSelection> {
+pub fn FieldMouse.follow<M>(mut m: FieldMouse, mut w: ui.Scene<M>, clicks: u32, now_ns: u64) -> Option<ui.doc.Selection> {
     let id = w.eph.focus
     let held = !id.is_none() && w.eph.press == id
     if !held { m.text.release(); m.serial = .None }
@@ -42,7 +42,7 @@ pub fn FieldMouse.follow<M>(mut m: FieldMouse, mut w: ui.Scene<M>, clicks: u32, 
         if held { m.serial = .Some(w.eph.grip_serial) } else { m.text.release() }
     } else { m.text.drag(at) }
     let s = m.text.selection
-    let moved = if s.empty() { w.eph.caret_to(id, s.caret.to_u32()) } else { w.eph.select(id, s.anchor.to_u32(), s.caret.to_u32()) }
+    let moved = if s.is_empty() { w.eph.caret_to(id, s.caret.to_u32()) } else { w.eph.select(id, s.anchor.to_u32(), s.caret.to_u32()) }
     if moved { .Some(s) } else { .None }
 }
 

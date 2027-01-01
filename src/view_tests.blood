@@ -1533,7 +1533,7 @@ test "the mouse selects text in a field" {
         assert !word.is_empty() && word != "b.test/x"
         r.click(b.x + 300.0, y)
         let _ = mouse.follow(mut r.w, 1, 30 * sec)
-        assert mouse.text.selection.empty()
+        assert mouse.text.selection.is_empty()
         r.click(b.x + 14.0, y)
         assert mouse.follow(mut r.w, 2, 31 * sec) is .Some(_) && mouse.text.selected() == word
         r.click(b.x + 14.0, y)
@@ -1604,6 +1604,28 @@ test "secrets in an environment are kept private, and someone else can fill them
         assert r.s.vars_at == "Local.env" && r.s.blank == ["api_key"]
         tell(mut r.s, .FillPrivate)
         assert r.s.vars_at == "Shop/.variables.secrets" && r.s.vars.text == "token=\napi_key=\n" && r.s.blank.is_empty()
+    }
+}
+
+test "the boxes for someone without requests are as tall as their text" {
+    provide { std.sys.MemFs } {
+        let welcome = root_id().child("main").child("panes").child("answer").child("welcome")
+        let tall: u64 = 0
+        for wide in [0.1f32, 0.3, 0.5, 0.7, 0.9] {
+            let r = rig()
+            r.s.layout = transfuse.Layout { split: wide }
+            r.w.invalidate()
+            r.frame()
+            for key in ["import", "curl"] {
+                let .Some(all) = r.w.rect_of(welcome.child(key)) else { assert false; return }
+                let .Some(action) = r.w.rect_of(welcome.child(key).child("action")) else { assert false; return }
+                let .Some(line) = r.w.rect_of(welcome.child(key).child("about").child("line")) else { assert false; return }
+                // The name of the box takes the first 30.
+                assert line.y >= all.y + 30.0 && line.y + line.h <= all.y + all.h - 9.0 && action.h == all.h
+                if all.h > 60.0 { tall += 1 }
+            }
+        }
+        assert tall > 0
     }
 }
 

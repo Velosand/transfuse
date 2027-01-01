@@ -5,18 +5,21 @@ Package {
     version: "0.35.0"
     src: "src"
     entry: "transfuse.app.main"
-    toolchain: "0.0.25"
+    toolchain: "0.0.30"
     deps: [
         // Only for how WebSocket messages are packed. Its own connections aren't used.
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "syntax", source: .Blood, caps: [] }
         Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }
         Dep { name: "ui.app", source: .Blood, allow_ffi: true }
+        Dep { name: "ui.doc", source: .Blood }
+        Dep { name: "ui.authority", source: .Blood }
+        Dep { name: "ui.tokens", source: .Blood }
     ]
     grants: [
-        Grant { via: ["http", "schedule"], caps: [.Clock] }
-        Grant { via: ["http", "tls"], caps: [.Fs] }
-        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
     ]
     windows: Windows { icon: "assets/transfuse.ico", product: "Transfuse", description: "Transfuse" }
     // Without this, Windows opens a black console window beside the app.

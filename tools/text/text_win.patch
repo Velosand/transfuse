@@ -8,10 +8,11 @@
  
  #define GLYPH_BITS            14u
  #define GLYPH_CAP             (1u << GLYPH_BITS)
-@@ -1422,7 +1423,60 @@
+@@ -1421,8 +1422,61 @@
+     WCHAR tail = wstr[start + clen - 1u];
      if (tail >= 0xD800u && tail <= 0xDBFFu && clen > 1u) clen--;
      return clen;
- }
++}
 +
 +// Where every piece of a line with right-to-left text starts, and which way it goes.
 +typedef struct {
@@ -19,7 +20,7 @@
 +    uint8_t  *levels, *piece_levels;
 +    uint32_t  pieces;
 +} Bidi;
- 
++
 +// Answers false for a line that only goes to the right, which is nearly every one. Free b->cps afterwards.
 +static bool bidi_start(Bidi *b, const WCHAR *w, uint32_t n) {
 +    memset(b, 0, sizeof(*b));
@@ -42,8 +43,8 @@
 +    }
 +    tf_levels(b->cps, b->levels, n);
 +    return true;
-+}
-+
+ }
+ 
 +// Puts the glyphs of the pieces in the order in which they are drawn, from left to right.
 +static bool bidi_finish(Bidi *b, ShapedGlyph *all, uint32_t n) {
 +    ShapedGlyph *was = malloc((size_t)n * sizeof(*was) + 1u);
@@ -124,19 +125,19 @@
  
      *out_width_px = total_w;
      if (out_all_interned) *out_all_interned = all_interned;
-@@ -1818,6 +1888,11 @@
+@@ -1816,6 +1886,11 @@
+     *descent_px = (float)fm->descent * k;
+     float gap = (float)fm->lineGap * k;
      *line_px = fmaxf(*ascent_px + *descent_px + (gap > 0.0f ? gap : 0.0f), *ascent_px + *descent_px);
- }
- 
++}
++
 +static bool has_rtl(const uint8_t *s, uint32_t len) {
 +    for (uint32_t i = 0u; i < len; i++) if (s[i] >= 0xD6u && tf_is_rtl(ui_utf8_scalar_at(s, len, i))) return true;
 +    return false;
-+}
-+
- static void emit_line(UiText *t, EmitCtx *em, uint32_t fslot, const uint8_t *utf8, uint32_t utf8_len, float em_px, const TextRun *tr) {
-     FaceSlot *slot = &t->slots[fslot];
-     float sc = t->scale;
-@@ -1828,6 +1903,20 @@
+ }
+ 
+ static float face_cap_px(const DWRITE_FONT_METRICS *fm, float em_px) {
+@@ -1833,6 +1908,20 @@
      float tw = 0.0f;
      const ShapedGlyph *glyphs = NULL;
      uint32_t n = shape_cached_opsz(t, fslot, utf8, utf8_len, em_px, bucket, &glyphs, &tw);
@@ -157,14 +158,23 @@
      uint32_t keep = n;
      UINT16 ell_gid = 0u;
      float ell_adv = 0.0f;
-@@ -1884,6 +1973,27 @@
+@@ -1900,6 +1989,37 @@
          while (p1 < utf8_len && utf8[p1] != '\n') p1++;
          float pw = 0.0f;
          const ShapedGlyph *glyphs = NULL;
 +        // The glyphs of a line with right-to-left text aren't in the order of the text. So each line is cut from the text first.
 +        if (has_rtl(utf8 + p0, p1 - p0)) {
 +            for (uint32_t from = p0; from < p1;) {
-+                if (base + desc > bottom + 0.5f) return;
++                if (line_idx == UINT32_MAX || (em && em->n >= em->cap)) return line_idx;
++                if (explicit_pitch) {
++                    double rel_end = untrimmed
++                        ? ((double)line_idx + 1.0) * (double)pitch
++                        : (double)line_idx * (double)pitch + (double)nat_px;
++                    if (!(rel_end <= rel_bottom)) return line_idx;
++                    base = base0 + (float)line_idx * pitch;
++                } else if (base + desc > bottom + 0.5f) {
++                    return line_idx;
++                }
 +                uint32_t to = from, next = p1;
 +                for (uint32_t i = from + 1u; i <= p1; i++) {
 +                    if (i < p1 && utf8[i] != ' ') continue;
@@ -174,8 +184,9 @@
 +                    next = i + 1u;
 +                }
 +                uint32_t n = shape_cached(t, fslot, utf8 + from, to - from, em_px, &glyphs, &pw);
-+                emit_range(t, em, glyphs, 0u, n, box_x, base);
-+                base += pitch;
++                if (em) emit_range(t, em, glyphs, 0u, n, box_x + ui_align_offset(tr->align & 0x03u, box_w, pw), base);
++                if (!explicit_pitch) base += pitch;
++                line_idx++;
 +                from = next;
 +            }
 +            if (p1 >= utf8_len) break;

@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds build/Transfuse.app for Apple silicon, or build/intel/Transfuse.app with "intel".
-# Blood 0.0.25 can't link with Apple clang 16 (anomalyco/blood#1926). If yours is that old,
+# Blood 0.0.30 can't link with Apple clang 16 (anomalyco/blood#1926). If yours is that old,
 # put a newer clang in .toolchain/ or set BLOOD_CC.
 set -eu
 cd "$(dirname "$0")/.."
