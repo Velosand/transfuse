@@ -6,6 +6,7 @@ Transfuse 0.19.0 adds more settings and gRPC in `transfuse run`, and fixes text 
 
 ### Added
 
+- **Next:** The app tells you when you typed a password or a token into a request or a variable. Click Keep it private, and the value moves to a private file that git ignores, with a name such as `{{token}}` in its place. Someone who gets the folder from git sees which values are missing and can fill them in privately. Before, only an import did this, so a typed token was easy to commit by accident.
 - **0.29.0:** An import from Postman or Bruno keeps passwords and tokens out of the request files. A typed token becomes a name such as `{{imported_token}}`, and its value goes to a private file, which you can edit under Variables. The import also adds the private files to `.gitignore`. Before, tokens were written into the `.http` and `.env` files, so they were easy to commit by accident.
 - **0.28.0:** The app remembers the size of the window and opens with it the next time. Before, it opened with the same size every time.
 - **0.27.0:** Replies can be shown as Base64. Click Base64 under the reply, beside Hex, and Copy takes all of it on one line, such as an image to paste into JSON. It works for replies up to 10 MB. Before, you had to save the reply and use another tool.

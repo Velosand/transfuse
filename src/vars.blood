@@ -1,7 +1,7 @@
 /// Environments, and the values that `{{names}}` in a request stand for.
 /// `Local.env` in the main folder is an environment. `variables.env` has values for every request in its own folder.
 /// Both have one `name=value` a line. A line that starts with `#` is off.
-/// Secrets from an import are in a private file beside it, see src/secrets.blood.
+/// Secrets can be in a private file beside it, see src/secrets.blood.
 namespace transfuse
 
 /// The folder's own values. No environment can have this name.

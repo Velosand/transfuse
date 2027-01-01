@@ -103,6 +103,11 @@ pub enum Msg {
     Row { live: bool, i: u64, row: Option<transfuse.Row> }
     /// What to save from the reply, by its place in the rules. No rule removes it.
     Rule { i: u64, rule: Option<transfuse.Rule> }
+    /// Moves the passwords and tokens that were typed here to a private file, or lets them stay.
+    KeepPrivate
+    LetTyped
+    /// Shows the private file for the values on show.
+    FillPrivate
     /// What the reply has to be like, by its place in the checks. No text removes it.
     Check { i: u64, text: Option<str> }
     /// Turns a row on or off.
@@ -329,6 +334,14 @@ pub struct App {
     vars_at: str = ""
     /// The private files with values that belong to what is open.
     private_vars: Vec<str> = []
+    /// Whether a password or a token was typed into the open request, or into the values on show.
+    typed: bool = false
+    typed_vars: bool = false
+    /// Passwords and tokens without a value, and the file that lists them.
+    blank: Vec<str> = []
+    blank_at: str = ""
+    /// Some were just moved to a private file.
+    tucked: bool = false
     vars: transfuse.Code = transfuse.Code { lang: "vars" }
     env_name: str = ""
     vars_dirty: bool = false
@@ -675,6 +688,7 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.look = .None
+    s.tucked = false
     s.filter = ""
     s.hint = .None
     s.backed = ""
@@ -693,6 +707,7 @@ priv fn App.edited(mut s: App, mut cmds: ui.Cmds<Msg>) {
 /// The same for what isn't sent, such as a check. The reply on show still belongs to the request.
 priv fn App.noted(mut s: App, mut cmds: ui.Cmds<Msg>) {
     s.dirty = true
+    s.tucked = false
     s.save_soon(mut cmds)
 }
 
@@ -770,9 +785,44 @@ priv fn App.find_private(mut s: App) needs { std.sys.Fs } {
     let found: Vec<str> = []
     for (path, _) in s.open_scopes() {
         let private = transfuse.private_for(path)
-        if std.sys.Fs.exists(std.path.join(s.folder, private)) catch { _ => false } { found.push(private) }
+        // Someone who got the folder from git has only the names, and needs a place for the values.
+        if (std.sys.Fs.exists(std.path.join(s.folder, private)) catch { _ => false }) || !transfuse.blank_secrets(s.folder, path).is_empty() { found.push(private) }
     }
     s.private_vars = found
+    s.typed = transfuse.has_typed(s.request())
+    let own = !transfuse.is_private(s.vars_at) && !s.vars_at.is_empty()
+    s.typed_vars = own && transfuse.has_typed_values(s.vars.text)
+    s.blank = []
+    for (path, _) in s.open_scopes() {
+        if !s.blank.is_empty() { break }
+        s.blank = transfuse.unfilled(s.folder, s.inside(), s.env, path)
+        s.blank_at = path.clone()
+    }
+    // That is where they are filled in.
+    if s.vars_at == transfuse.private_for(s.blank_at) { s.blank = [] }
+}
+
+/// Stands for a request in the folder of the open one.
+priv fn App.inside(s: App) -> str { transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x") }
+
+/// Moves what was typed into the values on show, or into the open request, to a private file.
+priv fn App.keep_private(mut s: App) needs { std.sys.Fs } {
+    if !s.store_vars() { return }
+    let lost = "Could not save a private file to ${s.folder}"
+    if s.ask is .Vars {
+        let .Some(text) = transfuse.keep_typed_values(s.folder, s.vars_at, s.vars.text) else { s.trouble = lost; return }
+        s.vars = transfuse.Code.of(text, "vars", true)
+        s.vars_dirty = true
+        if !s.store_vars() { return }
+    } else {
+        let .Some(r) = transfuse.keep_typed(s.folder, s.inside(), s.request(), s.saved) else { s.trouble = lost; return }
+        s.put(r)
+        // The Variables tab shows where they went.
+        s.read_vars(transfuse.private_for(transfuse.typed_home(s.inside())))
+        if !s.store() { return }
+    }
+    s.find_private()
+    s.tucked = true
 }
 
 /// Keeps the Variables tab on a file that belongs to what is open.
@@ -785,8 +835,12 @@ priv fn App.show_vars(mut s: App) needs { std.sys.Fs } {
 }
 
 priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
-    s.vars = transfuse.Code.of((transfuse.read_text(std.path.join(s.folder, path)) ?? "").replace("\r\n", "\n"), "vars", true)
+    let text = (transfuse.read_text(std.path.join(s.folder, path)) ?? "").replace("\r\n", "\n")
+    // A private file starts with the names that still need a value.
+    for (open, _) in s.open_scopes() { if transfuse.private_for(open) == path { for name in transfuse.blank_secrets(s.folder, open) { if !"\n$text".contains("\n$name=") { text.push(if text.is_empty() || text.ends_with("\n") { "$name=\n" } else { "\n$name=\n" }) } } } }
+    s.vars = transfuse.Code.of(text, "vars", true)
     s.vars_at = path.clone()
+    s.tucked = false
     s.find_private()
     s.env_name = s.env.clone()
     s.vars_dirty = false
@@ -798,13 +852,14 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
     if !s.vars_dirty { return true }
     let path = std.path.join(s.folder, s.vars_at)
     let empty = s.vars.text.trim().is_empty() && !s.on_env()
-    let done: Option<()> = if empty { let _ = try std.sys.Fs.remove(path); .Some(()) } else if transfuse.is_private(path) { if transfuse.keep_private(path, s.vars.text) { .Some(()) } else { .None } } else { try transfuse.replace_file(path, s.vars.text) }
+    let done: Option<()> = if empty { let _ = try std.sys.Fs.remove(path); .Some(()) } else if transfuse.is_private(path) { if transfuse.keep_ignored(s.folder) && transfuse.keep_private(path, s.vars.text) { .Some(()) } else { .None } } else { try transfuse.replace_file(path, s.vars.text) }
     if done is .None {
         s.trouble = "Could not save to ${s.folder}"
         return false
     }
     s.trouble = ""
     s.vars_dirty = false
+    s.find_private()
     if !s.on_env() || transfuse.file_name(s.env_name).is_empty() { return true }
     let name = transfuse.free_env(s.envs, s.env_name, s.env)
     if name == s.env { return true }
@@ -1408,6 +1463,20 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 s.use_env(name)
                 s.ask = .Vars
             }
+        }
+        .KeepPrivate => s.keep_private()
+        .LetTyped => if s.ask is .Vars {
+            s.vars = transfuse.Code.of(transfuse.with_note(s.vars.text.trim_end().clone(), transfuse.TYPED_OK, true), "vars", true)
+            s.vars_dirty = true
+            let _ = s.store_vars()
+        } else {
+            s.headers = transfuse.Code.of(transfuse.with_note(s.headers.text, transfuse.TYPED_OK, true), "headers", true)
+            s.dirty = true
+            let _ = s.store()
+        }
+        .FillPrivate => {
+            if !s.store_vars() { return }
+            s.read_vars(transfuse.private_for(s.blank_at))
         }
         .EnvName(t) => { s.env_name = move t; s.vars_dirty = true; s.save_soon(mut cmds) }
         .DeleteEnv => {

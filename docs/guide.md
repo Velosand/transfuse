@@ -655,7 +655,16 @@ A folder can have values of its own, and so can all requests together. Choose wh
 
 In a header, `Authorization: Basic name:password` is encoded for you, so `Basic {{name}}:{{password}}` works too.
 
-Environments are `.env` files in `~/Transfuse`, and the values of a folder are in its `variables.env`. A line that starts with `#` is off. Secrets from an import are in a [private file](#passwords-and-tokens-in-an-import) beside it.
+Environments are `.env` files in `~/Transfuse`, and the values of a folder are in its `variables.env`. A line that starts with `#` is off. Secrets can be in a [private file](#passwords-and-tokens-in-an-import) beside it.
+
+### Keep a typed token private
+
+If you type a password or a token into a request or a variable, it is saved in that file. In a folder that is in git, it is easy to commit by accident. So the app shows a line under the request, "Typed password or token", once the request is saved.
+
+- **Keep it private** moves the value to a [private file](#passwords-and-tokens-in-an-import) that git ignores, and puts a name such as `{{token}}` in its place. The request sends the same as before. The value is under Variables, in the entry that says private.
+- **Ignore** leaves it as it is, and the line doesn't come back for this request or file. The app remembers that with the line `# @secrets-ok`. Delete that line to be told again.
+
+The line never stops you from saving or sending. It is only for values of 8 or more characters in a place for a secret, such as a sign-in or a field called `password`. It can't find one in the middle of a text. If you committed a token before, it is still in the history of git, so get a new one.
 
 ## Sign-ins
 
@@ -751,11 +760,11 @@ The values go to private files beside the `.env` files, such as `Shop/.variables
 To see or change them, open Variables and choose the one that says private, such as "Shop folder, private". A value that you type in the open file wins over the private one.
 
 - **Look before you commit.** Transfuse knows a secret by its place, such as a sign-in, or by its name, such as `api_key`. It can't find one in the middle of a text or in XML. Secrets in example replies stay in the file, and the app tells you which requests have one.
-- **Only an import does this.** A token that you type into a request later is kept in that request. To keep it out, type it in a private file and use its name.
-- **Requests you imported before** stay as they are.
+- **Typed later:** for a token that you type yourself, see [Keep a typed token private](#keep-a-typed-token-private).
+- **Requests you imported before** stay as they are, until you click Keep it private in them.
 - **A request that you move to another collection** can't use the private values of the old one. Copy them to the new one.
 - **A folder inside that is a git repository of its own** needs its own `.gitignore`. Add `.*.secrets*` and `.sign-in` to it.
-- **A teammate who clones the repository** doesn't get the values. They can type them in the `.env` file of an environment that isn't in git.
+- **A teammate who clones the repository** doesn't get the values. Under Variables, the app names the ones that are missing. Click Fill it in privately and type them there.
 
 ## Import from Bruno
 

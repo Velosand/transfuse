@@ -1523,3 +1523,67 @@ test "the mouse selects text in a field" {
         assert r.s.url == "c.test"
     }
 }
+
+test "a typed token is noticed, and a click moves it to a private file" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "Shop/A", transfuse.Request { url: "a.test", headers: "Authorization: Bearer abcdefgh1" })?
+        transfuse.save("/box", "Shop/B", transfuse.Request { url: "b.test", headers: "Authorization: Bearer 12345678" })?
+        let r = rig()
+        let bar = root_id().child("main").child("panes").child("ask").child("private")
+        tell(mut r.s, .Open(0))
+        r.w.invalidate()
+        r.frame()
+        let path = "/box/Shop/A.http"
+        assert r.press(bar.child("keep"))
+        assert r.s.headers.text == "Authorization: Bearer {{token}}" && r.s.tucked && r.s.trouble == "" && r.s.vars_at == "Shop/.variables.secrets" && r.s.vars.text == "token=abcdefgh1\n"
+        assert !std.sys.Fs.read_text(path)?.contains("abcdefgh1") && r.w.rect_of(bar.child("keep")) is .None && r.w.rect_of(bar) is .Some(_)
+        tell(mut r.s, .Send)
+        assert r.s.outbox is .Some(o) && o.headers == "Authorization: Bearer abcdefgh1"
+        tell(mut r.s, .Cancel)
+        // Ignored, it stays away, also the next time.
+        tell(mut r.s, .Open(1))
+        r.w.invalidate()
+        r.frame()
+        assert r.press(bar.child("skip"))
+        assert r.w.rect_of(bar) is .None && std.sys.Fs.read_text("/box/Shop/B.http")?.contains(transfuse.TYPED_OK)
+        tell(mut r.s, .Open(0))
+        tell(mut r.s, .Open(1))
+        assert !r.s.typed && r.s.headers.text.contains("12345678")
+    }
+}
+
+test "secrets in an environment are kept private, and someone else can fill them in" {
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/box")?
+        transfuse.replace_file("/box/Local.env", "host=a.test\ntoken=abcdefgh1\n")?
+        transfuse.choose_env("/box", "Local")?
+        let r = rig()
+        let bar = root_id().child("main").child("panes").child("ask").child("private")
+        assert r.w.rect_of(bar) is .None
+        r.tab("vars")
+        assert r.press(bar.child("keep"))
+        assert r.s.vars.text == "host=a.test\ntoken=\n" && std.sys.Fs.read_text("/box/.Local.secrets")? == "token=abcdefgh1\n"
+        // Git doesn't bring the private file.
+        std.sys.Fs.remove("/box/.Local.secrets")?
+        std.sys.Fs.remove("/box/.gitignore")?
+        let r = rig()
+        r.tab("vars")
+        assert r.s.blank == ["token"] && r.s.scopes()[1] == (".Local.secrets", "Local environment, private")
+        assert r.press(bar.child("fill"))
+        assert r.s.vars_at == ".Local.secrets" && r.s.vars.text == "token=\n" && r.w.rect_of(bar) is .None
+        r.s.vars = transfuse.Code.of("token=theirs12\n", "vars", true)
+        r.s.vars_dirty = true
+        tell(mut r.s, .Autosave)
+        assert std.sys.Fs.read_text("/box/.Local.secrets")? == "token=theirs12\n" && std.sys.Fs.read_text("/box/.gitignore")?.contains(".secrets")
+        tell(mut r.s, .Choose(.Scope, 0))
+        assert r.s.blank.is_empty() && !r.s.typed_vars
+        // A folder's blank value shows too, unless the environment has it.
+        transfuse.replace_file("/box/Shop/variables.env", "token=\napi_key=\n")?
+        transfuse.save("/box", "Shop/A", transfuse.Request { url: "a.test" })?
+        let r = rig()
+        tell(mut r.s, .Open(0))
+        assert r.s.vars_at == "Local.env" && r.s.blank == ["api_key"]
+        tell(mut r.s, .FillPrivate)
+        assert r.s.vars_at == "Shop/.variables.secrets" && r.s.vars.text == "token=\napi_key=\n" && r.s.blank.is_empty()
+    }
+}

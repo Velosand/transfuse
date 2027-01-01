@@ -56,7 +56,7 @@ pub fn with_rule(headers: str, i: u64, rule: Option<Rule>) -> str {
 fn without_rules(r: Request) -> Request {
     let out: Vec<str> = []
     // The same goes for one that takes any certificate.
-    for line in r.headers.lines() { if !line.starts_with(SET) && line.trim() != INSECURE { out.push(line.clone()) } }
+    for line in r.headers.lines() { if !line.starts_with(SET) && line.trim() != INSECURE && line.trim() != TYPED_OK { out.push(line.clone()) } }
     // A line break in an address would become a header in the file.
     Request { url: r.url.replace("\r", "").replace("\n", ""), headers: std.text.join(out, "\n"), ..r.clone() }
 }
