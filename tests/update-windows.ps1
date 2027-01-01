@@ -27,10 +27,11 @@ function Shot($name) {
 function Asked { Get-Content "$Out\server.txt" -Raw -ErrorAction SilentlyContinue }
 function Fail($what) { Shot failed; Asked; Get-Process *ransfuse* | Format-List Id, Path, MainWindowTitle | Out-Host; throw "FAILED: $what" }
 function WaitFor($ready) { foreach ($try in 1..300) { if (& $ready) { return $true }; Start-Sleep -Milliseconds 100 }; $false }
-$server = Start-Process python '-m', 'http.server', '8766', '--bind', '127.0.0.1', '--directory', $Web -PassThru -WindowStyle Hidden -RedirectStandardError "$Out\server.txt"
+$server = Start-Process python "$PSScriptRoot\web.py", $Web -PassThru -WindowStyle Hidden -RedirectStandardError "$Out\server.txt"
 $box = "$HOME\Transfuse"
 [void](New-Item -ItemType Directory -Force $box)
 [IO.File]::WriteAllText("$box\.updates", "1`n")
+[IO.File]::WriteAllText("$box\.usage", "off`n")   # Answers the notice that would be in the place of the button
 [IO.File]::WriteAllText("$box\Mine.http", "GET http://127.0.0.1:8766/latest`n")
 # A folder that isn't the usual one, which the update has to find again.
 $home_of = "$env:LOCALAPPDATA\My Apps\Transfuse"

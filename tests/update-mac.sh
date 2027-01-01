@@ -10,10 +10,11 @@ hand() { "$home/hand" "$@"; }
 shot() { screencapture -x "$out/$1.png"; }
 fail() { shot failed; cat "$out/server.txt"; ls -la /Applications ~/Transfuse; echo "FAILED: $1"; exit 1; }
 wait_for() { for _ in $(seq 300); do "$@" >/dev/null 2>&1 && return; sleep .1; done; return 1; }
-python3 -m http.server 8766 --bind 127.0.0.1 --directory "$web" 2> "$out/server.txt" & server=$!
+python3 "$here/web.py" "$web" 2> "$out/server.txt" & server=$!
 trap 'kill $server; pkill -f "$exe" || true' EXIT
 mkdir -p ~/Transfuse
 echo 1 > ~/Transfuse/.updates
+echo off > ~/Transfuse/.usage   # Answers the notice that would be in the place of the button
 echo 'GET http://127.0.0.1:8766/latest' > ~/Transfuse/Mine.http
 ditto -x -k "$old" /Applications
 ditto -x -k "$web/v$version/transfuse-mac-$(uname -m).zip" "$home/new"

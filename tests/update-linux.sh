@@ -6,14 +6,15 @@ old=$1 web=$2 version=$3 out=$4
 export HOME; HOME=$(mktemp -d)
 app="$HOME/My Apps/transfuse" new=$web/v$version/transfuse-linux-x86_64.AppImage
 shot() { import -window root "$out/$1.png"; }
-fail() { shot failed; cat "$out/server.txt"; ls -laR "$HOME" | head -40; echo "FAILED: $1"; exit 1; }
+fail() { shot failed; cat "$out/server.txt"; ls -la "$HOME/Transfuse" "$HOME/My Apps"; echo "FAILED: $1"; exit 1; }
 wait_for() { for _ in $(seq 300); do "$@" >/dev/null 2>&1 && return; sleep .1; done; return 1; }
 window() { xdotool search --onlyvisible --name '^Transfuse$' | head -1 | grep .; }
-python3 -m http.server 8766 --bind 127.0.0.1 --directory "$web" 2> "$out/server.txt" & server=$!
+python3 "$(dirname "$0")/web.py" "$web" 2> "$out/server.txt" & server=$!
 openbox & wm=$!
 trap 'kill $server $wm; pkill -f "usr/lib/transfuse/transfuse|My Apps/transfuse" || true' EXIT
 mkdir -p "$HOME/Transfuse" "$HOME/My Apps"
 echo 1 > "$HOME/Transfuse/.updates"
+echo off > "$HOME/Transfuse/.usage"   # Answers the notice that would be in the place of the button
 echo 'GET http://127.0.0.1:8766/latest' > "$HOME/Transfuse/Mine.http"
 cp "$old" "$app"; chmod 755 "$app"
 "$app" & first=$!
