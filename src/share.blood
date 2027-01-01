@@ -80,7 +80,7 @@ pub fn share(folder: str, env: str, dir: str, name: str, list: Vec<Saved>, with:
     let certs: Vec<str> = []
     for c in certs_in(folder) {
         let ours = false
-        for h in hosts { if is_for(c.host, "https://$h") || is_for(c.host.split(":")[0], "https://$h") { ours = true } }
+        if cert_host_of(c.host) is .Some(cert_host) { for h in hosts { if cert_host == h { ours = true } } }
         if !ours || c.file.is_empty() { continue }
         found[6] += 1
         if !with[6] { continue }
@@ -400,7 +400,7 @@ pub fn accept(folder: str, env: str, o: Offer, with: Vec<bool>, saved: Vec<Saved
             let w = words_of(v)
             if w.len() != 5 { continue }
             let ours = false
-            for h in hosts { if !w[0].contains("/") && is_for(w[0].split(":")[0], "https://$h") { ours = true } }
+            if !w[0].contains("/") && !w[0].contains("@") && !w[0].contains("?") && !w[0].contains("#") && cert_host_of(w[0]) is .Some(cert_host) { for h in hosts { if cert_host == h { ours = true } } }
             if !ours { notes.push("The certificate for ${w[0]} isn't for one of these requests, so it wasn't added."); continue }
             let made = Cert { host: w[0].clone(), pass: w[4].clone() }
             let well = true
@@ -441,4 +441,11 @@ priv fn has_space(text: str) -> bool {
 priv fn cookie_id(line: str) -> str {
     let w = line.replace("#HttpOnly_", "").split("\t")
     if w.len() == 7 { "${w[0]}\t${w[2]}\t${w[5]}" } else { line.clone() }
+}
+
+/// The host of a certificate entry without its port or any userinfo.
+priv fn cert_host_of(typed: str) -> Option<str> {
+    let typed = web_form(low(typed))
+    let whole = if typed.contains("://") { typed } else { "https://$typed" }
+    match place_of(whole) { .Some((host, _)) => .Some(host), .None => .None }
 }

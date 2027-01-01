@@ -171,3 +171,24 @@ test "the sign-in of a folder goes along with its requests, and its secret only 
         for s in back.list { assert s.request.headers.contains("Bearer s3c1") == s.name.ends_with("A") }
     }
 }
+
+test "shared certificates handle IPv6 ports and ignore userinfo spoofing" {
+    provide { Keys, std.sys.MemFs } {
+        let list: Vec<Saved> = [Saved { name: "V6/A", request: Request { url: "https://[::1]:8443/x" } }, Saved { name: "V6/B", request: Request { url: "https://a.test/" } }]
+        std.sys.Fs.write("/v6.p12", std.bytes.of_str("v6-cert"))?
+        std.sys.Fs.write("/spoof.p12", std.bytes.of_str("spoof-cert"))?
+        let _ = keep_certs("/box", [Cert { host: "[::1]:8443", file: "/v6.p12" }, Cert { host: "a.test:x@evil.test", file: "/spoof.p12" }])
+        let out = share("/box", "", "V6", "V6", list, ticks(ALL)).text
+        assert out.contains("[::1]:8443") && !out.contains("evil.test")
+
+        let incoming = r##"{"info": {"name": "V6"}, "item": [{"name": "a", "request": "https://[::1]/"}, {"name": "b", "request": "https://a.test/"}],
+            "transfuse": {"certificates": [["[::1]:8443", "p12", "eA==", "", ""], ["a.test:x@evil.test", "p12", "eA==", "", ""]]}}"##
+        let b = given(incoming)
+        let saved: Vec<Saved> = []
+        let _ = keep_import("/new", import_backup(b, []), mut saved)
+        let .Some(o) = offer_in(b, "V6") else { assert false; return }
+        let _ = accept("/new", "", o, ticks(ALL), saved)
+        let certs = certs_in("/new")
+        assert certs.len() == 1 && certs[0].host == "[::1]:8443"
+    }
+}
