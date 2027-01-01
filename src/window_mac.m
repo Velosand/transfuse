@@ -4,11 +4,17 @@
 #import <objc/runtime.h>
 #import <compression.h>
 
-static bool asked, doubled;
+static bool asked, doubled, drag_ready, dragging;
 static unsigned clicks;
 static NSPoint spot;
 static CGFloat width;
 static NSMenuItem *settings;
+static NSString *dropped;
+
+static void wake(void) {
+    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0
+        windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+}
 
 @interface TransfuseMenu : NSObject
 @end
@@ -16,8 +22,7 @@ static NSMenuItem *settings;
 - (void)settings:(id)sender { asked = true; }
 // The system went light or dark. An event of its own wakes the app, which then asks for it.
 - (void)observeValueForKeyPath:(NSString *)path ofObject:(id)object change:(NSDictionary *)change context:(void *)context {
-    [NSApp postEvent:[NSEvent otherEventWithType:NSEventTypeApplicationDefined location:NSZeroPoint modifierFlags:0 timestamp:0
-        windowNumber:0 context:nil subtype:0 data1:0 data2:0] atStart:NO];
+    wake();
 }
 @end
 
@@ -99,9 +104,66 @@ static NSEvent *shared(NSApplication *app, SEL me, NSEventMask mask, NSDate *unt
     return e;
 }
 
+static NSString *dropped_path(id<NSDraggingInfo> info) {
+    NSArray<NSURL *> *urls = [info.draggingPasteboard readObjectsForClasses:@[NSURL.class]
+        options:@{ NSPasteboardURLReadingFileURLsOnlyKey: @YES }];
+    for (NSURL *url in urls) {
+        if (url.hasDirectoryPath) continue;
+        NSString *ext = url.pathExtension.lowercaseString;
+        if ([ext isEqualToString:@"json"] || [ext isEqualToString:@"yaml"] || [ext isEqualToString:@"yml"] || [ext isEqualToString:@"zip"])
+            return url.path;
+    }
+    return nil;
+}
+
+static NSDragOperation drag_enter(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    bool ok = dropped_path(info) != nil;
+    if (dragging != ok) {
+        dragging = ok;
+        wake();
+    }
+    return ok ? NSDragOperationCopy : NSDragOperationNone;
+}
+
+static void drag_exit(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    if (dragging) {
+        dragging = false;
+        wake();
+    }
+}
+
+static BOOL drag_perform(id self, SEL _cmd, id<NSDraggingInfo> info) {
+    dragging = false;
+    NSString *path = dropped_path(info);
+    if (!path.length) {
+        wake();
+        return NO;
+    }
+    dropped = path;
+    [NSApp activate];
+    wake();
+    return YES;
+}
+
+static void enable_drop(void) {
+    if (drag_ready) return;
+    NSWindow *w = window();
+    NSView *view = w.contentView;
+    if (!view) return;
+    Class cls = view.class;
+    class_replaceMethod(cls, @selector(draggingEntered:), (IMP)drag_enter, "Q@:@");
+    class_replaceMethod(cls, @selector(draggingUpdated:), (IMP)drag_enter, "Q@:@");
+    class_replaceMethod(cls, @selector(draggingExited:), (IMP)drag_exit, "v@:@");
+    class_replaceMethod(cls, @selector(draggingEnded:), (IMP)drag_exit, "v@:@");
+    class_replaceMethod(cls, @selector(performDragOperation:), (IMP)drag_perform, "B@:@");
+    [view registerForDraggedTypes:@[NSPasteboardTypeFileURL]];
+    drag_ready = true;
+}
+
 // Puts Settings at the top of the app's menu, and looks for double-clicks and for a change to light or dark.
 void transfuse_window_start(void) {
     static TransfuseMenu *target;
+    enable_drop();
     NSMenu *menu = NSApp.mainMenu.itemArray.firstObject.submenu;
     if (target || !menu) return;
     target = [TransfuseMenu new];
@@ -177,6 +239,24 @@ int transfuse_window_picked(unsigned char *out, size_t n) {
     size_t size = [picked lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
     if (size > n) return 0;
     memcpy(out, picked.UTF8String, size);
+    return (int)size;
+}
+
+// Whether an importable file is currently being dragged over the window.
+bool transfuse_window_dragging(void) {
+    enable_drop();
+    return dragging;
+}
+
+// The length of the path of a file dropped on the window, or 0 if there is none.
+int transfuse_window_dropped(unsigned char *out, size_t n) {
+    enable_drop();
+    if (!dropped) return 0;
+    NSString *path = dropped;
+    dropped = nil;
+    size_t size = [path lengthOfBytesUsingEncoding:NSUTF8StringEncoding];
+    if (!size || size > n) return 0;
+    memcpy(out, path.UTF8String, size);
     return (int)size;
 }
 

@@ -1661,3 +1661,23 @@ test "a line asks which version to keep when another program changed the file" {
         }
     }
 }
+
+test "dragging a file shows the sidebar drop area and dropping imports it" {
+    provide { transfuse.Keys, std.sys.MemFs } {
+        std.sys.Fs.write("/shop.json", std.bytes.of_str(r#"{"info": {"name": "Shop"}, "item": [{"name": "Users", "request": "https://a.test/users"}]}"#))?
+        let r = rig()
+        let overlay = ui.key("window").child("drop_overlay")
+        assert !r.has(overlay)
+        tell(mut r.s, .Settings)
+        r.s.dragging = true
+        r.w.invalidate()
+        r.frame()
+        assert r.has(overlay.child("drop_wrap").child("drop_zone").child("drop_title"))
+        r.s.dropped_file("/shop.json")
+        r.w.invalidate()
+        r.frame()
+        assert !r.s.dragging && !r.s.settings && !r.has(overlay)
+        assert r.s.saved.len() == 1 && r.s.saved[0].name == "Shop/Users"
+        assert r.s.reply.text == "Imported 1 request into the Shop folder.\n"
+    }
+}
