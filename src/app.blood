@@ -3097,7 +3097,7 @@ fn fetch_new(mut s: App, mut wire: Option<transfuse.Wire>, dir: str) -> bool nee
     let got = transfuse.Wire.finish(move w)
     let before = std.mem.replace(mut s.getting, .Failed)
     if got.status != 200 || !got.error.is_empty() { return true }
-    let file = transfuse.update_file(s.place.way)
+    let file = transfuse.update_file(s.place)
     if before is .File { sum } {
         if transfuse.keep_update(dir, file, got.body, sum) is .Some(path) { s.getting = .Ready { path } }
     } else if transfuse.listed_sum(got.body, s.update_key, s.newer, file) is .Some(sum) {
@@ -3272,6 +3272,7 @@ pub fn main() -> u8 {
         let asked: Option<transfuse.Wire> = .None
         defer if move asked is .Some(w) { transfuse.Wire.drop(move w) }
         s.place = transfuse.install_place(exe, std.sys.Env.var("APPIMAGE") ?? "", std.sys.Env.var("APPDIR") ?? "")
+        s.place.intel = MacWindow.intel()
         let update: Option<transfuse.Wire> = .None
         defer if move update is .Some(w) { transfuse.Wire.drop(move w) }
         // Closing waits for this, so that there is always an app in its place.

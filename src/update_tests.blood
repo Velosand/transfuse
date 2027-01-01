@@ -147,6 +147,7 @@ test "it only replaces what it can, and says so on the button" {
     // It was started from the terminal of another AppImage.
     assert transfuse.linux_place("/usr/lib/transfuse/transfuse", "/home/a/other", "/tmp/.mount_other").way is .Command
     assert transfuse.linux_place("/home/a/transfuse/transfuse", "", "").way is .Page
+    assert transfuse.update_file(mac) == "transfuse-mac-arm64.zip" && transfuse.update_file(transfuse.Place { way: .Bundle, intel: true }) == "transfuse-mac-x86_64.zip"
     provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/apps/one")?
         std.sys.Fs.make_dir_all("/apps/two")?
@@ -179,13 +180,13 @@ test "it gets the new version when asked, and only keeps the right one" {
         let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-get")
         let wire: Option<transfuse.Wire> = .None
         defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
-        for way in [transfuse.Way.Setup, .Bundle, .AppImage] {
+        for place in [transfuse.Place { way: .Setup }, transfuse.Place { way: .Bundle }, transfuse.Place { way: .Bundle, intel: true }, transfuse.Place { way: .AppImage }] {
             // The right one, another file than the list says, the list of another version, no list, and no answer.
             for (version, port, good) in [("99.0.0", "8765", true), ("98.0.0", "8765", false), ("97.0.0", "8765", false), ("96.0.0", "8765", false), ("99.0.0", "1", false)] {
-                let path = std.path.join(dir, transfuse.update_file(way))
+                let path = std.path.join(dir, transfuse.update_file(place))
                 let _: Option<()> = try std.sys.Fs.remove(path)
                 let s = App.start(dir)
-                s.place = transfuse.Place { way: way.clone(), at: "/nowhere" }
+                s.place = place.clone()
                 s.newer = version.clone()
                 s.files_url = "http://127.0.0.1:$port/files"
                 s.update_key = test_key()

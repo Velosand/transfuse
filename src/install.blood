@@ -13,8 +13,8 @@ pub const INSTALL_COMMAND: str = "curl -fsSL https://transfuseapp.com/install.sh
 /// or with a command, because it needs the administrator.
 pub enum Way { Page, Setup, Bundle, AppImage, Command }
 
-/// The way, and the app or the file to replace.
-pub struct Place { way: Way = .Page, at: str = "" }
+/// The way, the app or the file to replace, and whether it is for a Mac with an Intel chip.
+pub struct Place { way: Way = .Page, at: str = "", intel: bool = false }
 
 /// Unpacks the new app beside the old one, so that putting it in place is only a change of names. If anything is wrong, the old one stays.
 priv const PLACE_MAC: str = r#"
@@ -81,8 +81,8 @@ pub fn from_setup(exe: str) -> bool needs { std.sys.Fs } {
 }
 
 /// The file of a release that replaces this copy.
-pub fn update_file(way: Way) -> str {
-    match way { .Setup => "transfuse-windows-x86_64-setup.exe", .Bundle => "transfuse-mac-arm64.zip", .AppImage => "transfuse-linux-x86_64.AppImage", _ => "" }
+pub fn update_file(to: Place) -> str {
+    match to.way { .Setup => "transfuse-windows-x86_64-setup.exe", .Bundle => if to.intel { "transfuse-mac-x86_64.zip" } else { "transfuse-mac-arm64.zip" }, .AppImage => "transfuse-linux-x86_64.AppImage", _ => "" }
 }
 
 /// The SHA-256 of a file, if the list is signed with the key and is about this version. An older list doesn't count, or someone could bring back an old version.
