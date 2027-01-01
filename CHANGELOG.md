@@ -6,6 +6,7 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Added
 
+- Update a folder from a newer OpenAPI file. Import the file again, and the app shows which requests are new, changed or gone, and what is different in each. Click Update, and your own values, scripts, checks and renamed requests stay. If you and the API changed the same thing, yours is kept and listed. Requests that the API no longer has are only removed if you tick that. Before, the file always went into a second folder, and you had to copy your changes over by hand.
 - Drag a Postman, Bruno or OpenAPI file, or a Postman backup, onto the window to import it. The list shows "Drop to import" while the file is over the window. This works on Mac, Windows and Linux. Before, you had to click Import and find the file. Thanks to andyromerodev for the Mac and Windows parts.
 - Bookmark the folders you use most. Click the three dots beside a folder, then Bookmark, and it also shows at the top of the list, where you can open it in place. Before, you had to scroll to it each time. Thanks to vivekkumar1814.
 - A Console tab beside the reply. It lists every request you send, with its status and time, and what its scripts write with `console.log`. This also works for a run of a folder, where that text was not shown before. For a single request, it was only at the end of the Sent tab. Thanks to tinfisterNP for the idea.

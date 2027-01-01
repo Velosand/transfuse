@@ -1,0 +1,107 @@
+# Installs, starts and removes the packages for winget, Scoop and Chocolatey. It doesn't send them anywhere.
+name: Packages
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: A published release, such as v0.34.0. Empty takes the newest.
+  push:
+    paths: [tools/packages/**, tools/packages.py, .github/workflows/packages.yml]
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        manager: [winget, scoop, chocolatey]
+    runs-on: windows-2025
+    timeout-minutes: 12
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ inputs.tag }}
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - name: Fill in the packages
+        run: |
+          $tag = if ($env:TAG) { $env:TAG } else { gh release view --json tagName -q .tagName }
+          python tools/packages.py $tag
+          if ($LASTEXITCODE) { exit 1 }
+          "VERSION=$($tag.TrimStart('v'))" >> $env:GITHUB_ENV
+          # Each part below calls this with the installed app.
+          @'
+          param($exe)
+          if (!(Test-Path $exe)) { throw "$exe isn't there" }
+          $p = Start-Process $exe 'run --help' -Wait -PassThru -NoNewWindow -RedirectStandardOutput help.txt
+          Get-Content help.txt
+          if ($p.ExitCode -or !(Get-Content help.txt)) { throw 'The command line gave no answer' }
+          $p = Start-Process $exe -PassThru; Start-Sleep 5
+          if ($p.HasExited) { throw 'The app closed by itself' }
+          Stop-Process $p; $p.WaitForExit()
+          '@ | Set-Content try.ps1
+      - name: winget
+        if: matrix.manager == 'winget'
+        timeout-minutes: 3
+        env:
+          # winget trusts a file from its own list, but not one from a manifest on the disk. Windows would ask about it, and nobody is here to answer.
+          SEE_MASK_NOZONECHECKS: 1
+        run: |
+          # The machine has an old winget, which doesn't know the newest form of a manifest.
+          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser
+          Repair-WinGetPackageManager -Latest -Force
+          winget --version
+          winget settings --enable LocalManifestFiles
+          winget validate --manifest build/packages/winget
+          if ($LASTEXITCODE) { throw 'The manifest is wrong' }
+          winget install --manifest build/packages/winget --accept-package-agreements --accept-source-agreements --disable-interactivity
+          if ($LASTEXITCODE) { throw 'Installing failed' }
+          $app = "$env:LOCALAPPDATA\Programs\Transfuse\Transfuse.exe"
+          ./try.ps1 $app
+          $list = winget list --name Transfuse --accept-source-agreements --disable-interactivity | Out-String; $list
+          if (!$list.Contains($env:VERSION)) { throw 'winget lists another version' }
+          winget uninstall --manifest build/packages/winget --silent --disable-interactivity
+          if ($LASTEXITCODE) { throw 'Removing failed' }
+          for ($i = 0; (Test-Path $app) -and $i -lt 50; $i++) { Start-Sleep -Milliseconds 200 }
+          if (Test-Path $app) { throw 'The app is still there' }
+      - name: Scoop
+        if: matrix.manager == 'scoop'
+        run: |
+          Invoke-RestMethod https://get.scoop.sh -OutFile scoop.ps1
+          ./scoop.ps1 -RunAsAdmin
+          $env:PATH = "$HOME\scoop\shims;$env:PATH"
+          scoop install "$PWD\build\packages\scoop\transfuse.json"
+          $app = "$HOME\scoop\apps\transfuse\current\Transfuse.exe"
+          ./try.ps1 $app
+          $help = transfuse run --help | Out-String; $help
+          if (!$help) { throw 'The command transfuse gave no answer' }
+          if (!(Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Scoop Apps\Transfuse.lnk")) { throw 'There is no entry in the Start menu' }
+          # How Scoop finds the next version, and the file it gets for it.
+          $found = & "$HOME\scoop\apps\scoop\current\bin\checkver.ps1" -App transfuse -Dir "$PWD\build\packages\scoop" -ForceUpdate *>&1 | Out-String; $found
+          if (!$found.Contains($env:VERSION)) { throw 'Scoop finds another version' }
+          git diff --no-index --stat tools/packages/scoop build/packages/scoop
+          Get-Content build/packages/scoop/transfuse.json
+          scoop uninstall transfuse
+          if (Test-Path $app) { throw 'The app is still there' }
+          exit 0
+      - name: Chocolatey
+        if: matrix.manager == 'chocolatey'
+        run: |
+          choco --version
+          choco pack build/packages/chocolatey/transfuse.nuspec --out build
+          if ($LASTEXITCODE) { throw 'Packing failed' }
+          choco install transfuse --source "$PWD\build" --yes --no-progress
+          if ($LASTEXITCODE) { throw 'Installing failed' }
+          $app = "$env:ProgramFiles\Transfuse\Transfuse.exe"
+          ./try.ps1 $app
+          choco uninstall transfuse --yes
+          if ($LASTEXITCODE) { throw 'Removing failed' }
+          if (Test-Path $app) { throw 'The app is still there' }
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: packages-${{ matrix.manager }}
+          path: |
+            build/packages
+            build/*.nupkg

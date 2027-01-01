@@ -16,6 +16,7 @@ priv fn belongs(name: str) -> bool {
     for s in SETTINGS { if name == s { return true } }
     for f in [BEFORE_FILE, AFTER_FILE] { if name.ends_with("/$f") { return belongs("${name[0..name.len() - f.len()]}x.env") } }
     if name.ends_with("/$SIGN") { return belongs("${name[0..name.len() - SIGN.len()]}x.env") }
+    if name.ends_with("/$MADE_FILE") { return belongs("${name[0..name.len() - MADE_FILE.len()]}x.env") }
     let last = split_name(name).1
     if last.starts_with(".") && is_private(last) && last.len() > PRIVATE.len() + 1 { return belongs(open_for(name)) }
     for part in name.split("/") {

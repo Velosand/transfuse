@@ -36,8 +36,12 @@ pub enum Want {
 priv struct Back { list: Vec<transfuse.Kept>, requests: u64, changed: u64 }
 
 /// The page that asks what goes into a file for someone else, or with `offer`, what to take from such a file.
+/// With `renewal`, it asks whether to update a folder.
 /// `name` is the request, or nothing for the whole folder. `with` has the boxes that are ticked.
-pub struct Sharing { dir: str = "", name: str = "", with: Vec<bool>, found: Vec<u64>, notes: Vec<str> = [], said: str = "", offer: Option<transfuse.Offer> = .None }
+pub struct Sharing { dir: str = "", name: str = "", with: Vec<bool>, found: Vec<u64>, notes: Vec<str> = [], said: str = "", offer: Option<transfuse.Offer> = .None, renewal: Option<Renewal> = .None }
+
+/// A newer OpenAPI file for a folder that is there: its text, what it makes, and what updating the folder would do.
+pub struct Renewal { text: str, made: transfuse.Made, plan: transfuse.Plan, notes: Vec<str> = [] }
 
 /// The pop-up about a folder: its place as it was typed, its sign-in, and what went wrong.
 pub struct About { dir: str, typed: str, sign: str = "", sure: bool = false, trouble: str = "" }
@@ -140,6 +144,9 @@ pub enum Msg {
     Tick(u64)
     /// Adds what is ticked of an imported file.
     TakeOffer
+    /// Updates the folder from a newer OpenAPI file, or puts that into a folder of its own.
+    TakeUpdate
+    TakeCopy
     /// Shows what a run of a folder would send, and then starts it.
     Run(str)
     StartRun
@@ -1726,6 +1733,8 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .CloseShare => s.sharing = .None
         .Tick(i) => if s.sharing is .Some(x) { let x = x.clone(); x.with[i] = !x.with[i]; x.said = ""; s.sharing = .Some(x) }
         .TakeOffer => s.take_offer()
+        .TakeUpdate => s.take_update()
+        .TakeCopy => if std.mem.replace(mut s.sharing, .None) is .Some(x) && x.renewal is .Some(r) { s.add_api(r.text) }
         .CopyCurl => {
             s.copied = .Some(s.whole().to_curl())
             s.remake = true
@@ -2715,7 +2724,14 @@ pub fn App.import_file(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs
     let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(s.folder)
     for e in files ?? [] { taken.push(e.name.clone()) }
     if transfuse.read_openapi(text ?? "") is .Some(d) {
-        s.take(transfuse.import_openapi(d, taken), taken.len())
+        let got = transfuse.import_openapi(d, [])
+        let made = transfuse.made_of(got)
+        let .Some(dir) = transfuse.home_of(s.folder, s.saved, made, s.open_name()) else { s.add_api(text ?? ""); return }
+        let notes: Vec<str> = []
+        // What is missing from the file could look like something that the API no longer has.
+        for n in got.notes { if n.contains("another file or on the web") { notes.push(n.clone()) } }
+        let plan = transfuse.plan_of(s.folder, dir, s.saved, made)
+        s.sharing = .Some(Sharing { dir, with: [true, true, false], found: [], renewal: .Some(Renewal { text: text ?? "", made, plan, notes }) })
     } else if transfuse.read_backup(bytes ?? []) is .Some(b) {
         let got = transfuse.tuck(s.folder, transfuse.import_backup(b, taken))
         let dir = if got.roots.len() > taken.len() { got.roots[taken.len()].clone() } else { "" }
@@ -2727,6 +2743,50 @@ pub fn App.import_file(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs
         s.imported = true
         s.reply = transfuse.Code.of("This isn't a Postman or Bruno collection or an OpenAPI file.\n\nPostman: open the menu beside a collection, choose Export\nand pick the JSON file it saves. For all of them at once, pick\nthe zip from Export Data in Postman's account settings.\n\nBruno: open the collection's folder and pick opencollection.yml\nor bruno.json.\n\nOpenAPI or Swagger: pick the .yaml or .json file. If you did, the\napp couldn't read it. Check it for mistakes.", "", false)
     }
+}
+
+/// Puts an OpenAPI file into a new folder.
+priv fn App.add_api(mut s: App, text: str) needs { std.sys.Fs } {
+    let .Some(d) = transfuse.read_openapi(text) else { return }
+    let taken: Vec<str> = []
+    let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(s.folder)
+    for e in files ?? [] { taken.push(e.name.clone()) }
+    let first = taken.len()
+    let got = transfuse.import_openapi(d, taken)
+    let made = transfuse.made_of(got)
+    let dir = got.roots[first].clone()
+    s.take(got, first)
+    if !transfuse.keep_made(s.folder, dir, made) { s.trouble = "Could not save to ${s.folder}" }
+}
+
+/// Updates the folder that the page is about, and says how it went.
+priv fn App.take_update(mut s: App) needs { std.sys.Fs } {
+    let .Some(x) = s.sharing else { return }
+    let x = x.clone()
+    let .Some(r) = x.renewal else { return }
+    s.sharing = .None
+    if !s.leave() { return }
+    // The files can be newer than what was on show.
+    let list: Option<Vec<transfuse.Saved>> = try transfuse.load(s.folder)
+    let .Some(list) = list else { s.trouble = "Could not read ${s.folder}"; return }
+    let plan = transfuse.plan_of(s.folder, x.dir, list, r.made)
+    let (report, failed) = transfuse.renew(s.folder, plan, r.made, x.with)
+    let open = s.open_name()
+    s.look_again()
+    if s.open is .None && !open.is_empty() { s.read_again("") }
+    s.unfold("${x.dir}/x")
+    s.clear_reply()
+    s.answer = .Reply
+    s.imported = true
+    report.push("\n")
+    let blank: Vec<str> = []
+    for v in plan.vars { if v.value.is_empty() { blank.push(v.name.clone()) } }
+    let lines: Vec<str> = failed.clone()
+    if !blank.is_empty() { lines.push("Fill in under Variables, in the ${x.dir} folder: ${transfuse.few(blank, 12)}") }
+    for step in plan.steps { if !step.kept.is_empty() { lines.push("Yours kept in ${plan.short(step.name)}: ${step.kept}") } }
+    for n in r.notes { lines.push(n.clone()) }
+    if !lines.is_empty() { report.push("\nTo check:\n- ${std.text.join(lines, "\n- ")}\n") }
+    s.reply = transfuse.Code.of(report, "", false)
 }
 
 /// Saves everything an import brought, and shows what came across. Its new folders start at `first`.

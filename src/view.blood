@@ -222,7 +222,7 @@ fn App.ask_w(s: App, w: f32) -> f32 { std.num.max(s.layout.ask_in(w), if s.choic
 fn draw(s: App, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         window(s, mut v)
-        if s.settings { settings(s, mut v) } else if s.sharing is .Some(x) { sharing(s, x, mut v) } else if s.about is .Some(x) { about(s, x, mut v) }
+        if s.settings { settings(s, mut v) } else if s.sharing is .Some(x) { if x.renewal is .Some(r) { renewal(s, x, r, mut v) } else { sharing(s, x, mut v) } } else if s.about is .Some(x) { about(s, x, mut v) }
         if s.dragging { side_drop(s, mut v) }
     }
     if !s.settings && s.sharing is .None && s.about is .None { deed_keys(s, mut v) }
@@ -838,6 +838,52 @@ priv fn sharing(s: App, x: Sharing, mut v: ui.View<Msg>) {
             }
             for i in 0..x.notes.len() { v.text("note$i", x.notes[i], quiet) }
             if !x.said.is_empty() { v.text("said", x.said, ink) }
+        }
+    }
+}
+
+/// What a newer OpenAPI file would do to the folder it is for, in a pop-up.
+priv fn renewal(s: App, x: Sharing, r: Renewal, mut v: ui.View<Msg>) {
+    let p = s.paint()
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let small = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
+    let inside = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR), pad: ui.Insets { left: 24.0, top: 0.0, right: 0.0, bottom: 0.0 } })
+    let groups = [(transfuse.Turn.Add, "Add"), (transfuse.Turn.Change, "Change"), (transfuse.Turn.Drop, "Remove")]
+    let kept: Vec<str> = []
+    for step in r.plan.steps { if !step.kept.is_empty() { kept.push("${r.plan.short(step.name)} (${step.kept})") } }
+    // An update also notes what the file makes, so what both changed is only asked once.
+    let any = !r.plan.known || !r.plan.vars.is_empty() || !kept.is_empty()
+    let ticked = any
+    for (turn, _) in groups { if !r.plan.all(turn).is_empty() { any = true; if x.with[turn.box_of()] { ticked = true } } }
+    popup(s, mut v, "renewal", SHARE_W, .Hug, .None) { mut v =>
+        pop_head(p, mut v, if any { "Update ${x.title()}?" } else { "${x.title()} is up to date" }) { mut v =>
+            ui.kit.button(mut v, "copy", "Import as new folder", small, p.kit, .TakeCopy)
+            if ticked { primary(p, mut v, "update", "Update", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .TakeUpdate) }
+            ui.kit.icon_button(mut v, "close", "Close", "xmark", .Sm, .Ghost, p.kit, .CloseShare)
+        }
+        v.scroll("all", ui.Box { w: .Fill, h: .Hug, max_h: pop_room(v) - POP_HEAD - 1.0, gap: 16.0, style: v.style(ui.Style { pad: ui.Insets { left: 24.0, top: 20.0, right: 24.0, bottom: 24.0 } }) }) { mut v =>
+            v.text("about", if any { "This file is for the API in the ${x.dir} folder. Your own changes stay, such as values, scripts and names." } else { "The file has nothing new for the ${x.dir} folder." }, quiet)
+            if !r.plan.known { v.text("old", "An older version of the app made this folder, so it can't tell your changes from the API's. It only adds what is missing. From the next update on, it does the rest too.", quiet) }
+            for (turn, word) in groups {
+                let steps = r.plan.all(turn)
+                if steps.is_empty() { continue }
+                let i = turn.box_of()
+                v.col_ix(i, ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                    ui.kit.checkbox(mut v, "tick", "$word ${transfuse.some_requests(steps.len())}${if turn is .Drop { " that the API no longer has" } else { "" }}", if x.with[i] { .Checked } else { .Unchecked }, .Tick(i), p.kit)
+                    for k in 0..std.num.min(steps.len(), 50) {
+                        let step = steps[k].clone()
+                        v.text("step$k", "${r.plan.short(step.name)}${if step.about.is_empty() { "" } else { " (${step.about})" }}", inside)
+                    }
+                    if steps.len() > 50 { v.text("more", "and ${steps.len() - 50} more", inside) }
+                }
+            }
+            if !r.plan.vars.is_empty() {
+                let names: Vec<str> = []
+                for one in r.plan.vars { names.push(if one.value.is_empty() { one.name.clone() } else { "${one.name} = ${one.value}" }) }
+                v.text("vars", "Under Variables: ${transfuse.few(names, 12)}", quiet)
+            }
+            if !kept.is_empty() { v.text("kept", "You and the API both changed these, and yours stay: ${transfuse.few(kept, 12)}", quiet) }
+            for i in 0..r.notes.len() { v.text("note$i", r.notes[i], quiet) }
         }
     }
 }

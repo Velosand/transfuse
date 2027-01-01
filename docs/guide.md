@@ -939,7 +939,26 @@ The API becomes a folder, with a folder in it for each tag and a request for eac
 
 The app reads only the file you pick. If a part is in another file or on the web, the app leaves it out and lists it. Put everything in one file first, with a tool such as `redocly bundle`.
 
-If the API changes, import the file again. It gets a new folder, and your requests stay as they are.
+### Update from a newer file
+
+When the API changes, import its new file. If the folder is there already, the app shows what is different before it writes anything:
+
+- **Add:** requests that are new in the API.
+- **Change:** requests with new, changed or dropped parameters, headers, body fields or addresses. Each one says what is different.
+- **Remove:** requests that the API no longer has. This is off until you tick it.
+
+Click Update to do what is ticked. To keep both versions, click Import as new folder.
+
+- **Your changes stay:** values, parameters you switched on or off, scripts, checks, rules, examples and your own fields in a JSON body. You can also rename and move requests. The app finds them by method and path.
+- **If you and the API changed the same thing,** yours stays and the app lists it.
+- **Requests you deleted** don't come back. What you leave unticked is offered again next time.
+- **Variables:** new names are added. A value only changes if it is still the one from the last file. This is also how `baseUrl` moves to a new server.
+- **A JSON body with `{{names}}` outside quotes** can't be compared field by field, so it stays as it is, and the app lists it if the API changed it.
+- **Folders from before this version** only get what is missing, because the app can't tell your changes from the API's. From the next update on, it can.
+
+An update can't be undone, so commit the folder or [save a backup](#back-up-and-restore) first if you want a way back.
+
+The file `.openapi` in the folder has what the last import made, without your changes. The app needs it to see what you changed. Share it with git, so an update works the same for everyone.
 
 ## Use it from AI tools
 

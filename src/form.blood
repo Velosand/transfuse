@@ -71,7 +71,7 @@ priv fn filled_lines(text: str) -> Vec<str> {
 }
 
 /// The rows the way they are written, and the ones that are off.
-priv fn Request.pieces(r: Request, table: Table) -> (Vec<str>, Vec<str>) {
+fn Request.pieces(r: Request, table: Table) -> (Vec<str>, Vec<str>) {
     let on: Vec<str> = []
     let off: Vec<str> = []
     if table is .Parts {
