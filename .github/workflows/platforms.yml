@@ -55,7 +55,7 @@ jobs:
           # What using the app needs can arrive while the app is being built.
           if [ ${{ matrix.part }} != test ]; then
             nohup sh -c 'sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade \
-              mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox mutter x11-utils xdotool xclip zenity python3-gi gir1.2-gtk-3.0 imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
+              mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox mutter xwayland x11-utils xdotool xclip zenity python3-gi gir1.2-gtk-3.0 imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
           fi
           wait $downloads
           echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
@@ -185,7 +185,7 @@ jobs:
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
           for i in 1 2 3; do sudo timeout 60 apt-get update -q && break; done
           sudo -E timeout 240 apt-get install -yq --no-install-recommends flatpak squashfs-tools libdbus-1-dev libglib2.0-bin libharfbuzz0b libfontconfig1 xkb-data appstream desktop-file-utils \
-            xdg-desktop-portal-gtk xvfb xauth openbox mutter x11-utils python3-gi xdotool xclip imagemagick fonts-dejavu-core
+            xdg-desktop-portal-gtk xvfb xauth openbox mutter xwayland x11-utils python3-gi xdotool xclip imagemagick fonts-dejavu-core
       - name: Pack it
         run: |
           sh tools/pack-stores.sh build/transfuse-linux-x86_64.deb
