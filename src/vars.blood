@@ -93,6 +93,15 @@ priv fn values_for(folder: str, name: str, env: str) -> Map<str, str> needs { st
 
 pub struct Origin { name: str, source: str, value: str, others: str }
 
+/// A URL can itself be a template, such as https://example.test?token={{alias}}.
+priv fn sensitive_definition(pair: Pair) -> bool {
+    if is_secret(pair.name) || is_secret_pair(pair) { return true }
+    if !pair.value.contains("{{") { return false }
+    let hidden = Tuck { collect_names: true }
+    let _ = swap_address(pair.value, mut hidden)
+    !hidden.taken.is_empty()
+}
+
 /// Show the winning definition and what it overrides. Never show private or runtime values.
 pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request) -> Vec<Origin> needs { std.sys.Fs } {
     let signed = signed_around(folder, name, r)
@@ -124,7 +133,7 @@ pub fn origins(folder: str, name: str, env: str, more: Map<str, str>, r: Request
                     if pair.name != item.name || pair.value.is_empty() { continue }
                     if item.source != path && !item.source.is_empty() { item.others = "${item.source}  ${item.others}" }
                     item.source = path.clone()
-                    item.value = if private_names.contains(item.name) || is_private(path) || is_secret(item.name) || is_secret_pair(pair) { "••••" } else { pair.value.clone() }
+                    item.value = if private_names.contains(item.name) || is_private(path) || sensitive_definition(pair) { "••••" } else { pair.value.clone() }
                 }
             }
             if more.contains(item.name) {

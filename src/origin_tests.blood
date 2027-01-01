@@ -21,6 +21,9 @@ test "sources follow the same precedence as sending and hide private values" {
             let masked = origins("/box", "S/N/Get", "Test", more, request)
             assert masked.len() == 1 && masked[0].value == "••••"
         }
+        replace_file("/box/Test.env", "base=https://a.test?token={{alias}}\nalias=actual-bearer")?
+        let nested = origins("/box", "S/N/Get", "Test", more, Request { url: "{{base}}" })
+        assert nested.len() == 1 && nested[0].value == "••••"
         more.insert("host", "runtime")
         assert origins("/box", "S/N/Get", "Test", more, r)[0].source == "Reply or script"
     }
