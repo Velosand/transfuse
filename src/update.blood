@@ -5,6 +5,10 @@ namespace transfuse
 pub const VERSION: str = "0.32.0"
 pub const UPDATE_URL: str = "https://transfuseapp.com/latest"
 pub const RELEASES: str = "https://github.com/s-kris/transfuse/releases/latest"
+/// What is in a release, and where its files are. Both are asked only when the user clicks Update.
+pub const RELEASE_INFO: str = "https://api.github.com/repos/s-kris/transfuse/releases/tags"
+pub const RELEASE_FILES: str = "https://github.com/s-kris/transfuse/releases/download"
+pub const SETUP: str = "transfuse-windows-x86_64-setup.exe"
 /// `off`, `seen` once the app has told the user about the check, or the day of the last check.
 priv const LOOKED: str = ".updates"
 /// One dot for each request since the last check. There is no such file before the user was told, or with the check or the statistics off.
@@ -73,6 +77,38 @@ pub fn newer(reply: str) -> Option<str> {
     for i in 0..3 { if new[i] != own[i] { return if new[i] > own[i] { .Some(text.clone()) } else { .None } } }
     .None
 }
+
+/// Whether the installer for one user put the app here. The .msi and the .zip have no such file beside the app.
+pub fn from_setup(exe: str) -> bool needs { std.sys.Fs } {
+    let dir: Option<str> = try std.path.parent_in(if exe.contains("\\") { .Windows } else { .Posix }, exe)
+    let .Some(dir) = dir else { return false }
+    let there: Option<bool> = try std.sys.Fs.exists(std.path.join(dir, "Uninstall.exe"))
+    there == .Some(true)
+}
+
+/// The SHA-256 of the installer, from what GitHub says about a release.
+pub fn setup_sum(reply: Vec<u8>) -> Option<str> {
+    let root: Option<std.json.Value> = try std.json.Value.parse_bytes(reply)
+    let .Some(root) = root else { return .None }
+    for file in list_of(root, "assets") {
+        let sum = text_of(file, "digest")
+        if text_of(file, "name") == SETUP && sum.starts_with("sha256:") && sum.len() == 71 { return .Some(sum[7..71].clone()) }
+    }
+    .None
+}
+
+/// Keeps the installer in `dir` if it is the one that GitHub has. Says where it is.
+pub fn keep_setup(dir: str, bytes: Vec<u8>, sum: str) -> Option<str> needs { std.sys.Fs } {
+    if std.enc.hex_str(std.crypto.sha256(bytes)) != sum { return .None }
+    let made: Option<()> = try std.sys.Fs.make_dir_all(dir)
+    if made is .None { return .None }
+    let path = std.path.join(dir, SETUP)
+    let kept: Option<()> = try std.sys.Fs.write(path, bytes.clone())
+    if kept is .Some(_) { .Some(path) } else { .None }
+}
+
+/// Starts the installer, which waits until the app is closed, and opens it again. See tools/setup.nsi.
+pub fn start_setup(path: str) -> bool needs { std.sys.Process } { start_apart([path.replace("/", "\\"), "/S", "/UPDATE"]) }
 
 /// Whether a reply is a version at all.
 pub fn is_version(text: str) -> bool { version_parts(text.trim()) is .Some(_) }

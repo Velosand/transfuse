@@ -107,3 +107,69 @@ test "Check now says how it went, and tells the server nothing" {
         std.sys.Fs.remove(std.path.join(dir, ".updates"))?
     }
 }
+
+priv fn release_with(name: str, digest: str) -> Vec<u8> {
+    std.bytes.of_str("{\"assets\":[{\"name\":\"other.zip\",\"digest\":null},{\"name\":\"$name\",\"digest\":$digest}]}")
+}
+
+test "it knows the installer by its checksum, and only updates what the installer put there" {
+    let sum = std.text.repeat("ab", 32)
+    assert transfuse.setup_sum(release_with(transfuse.SETUP, "\"sha256:$sum\"")) == .Some(sum.clone())
+    for bad in ["null", "\"sha256:ab\"", "\"md5:$sum\"", "\"\"", "7"] { assert transfuse.setup_sum(release_with(transfuse.SETUP, bad)) is .None }
+    assert transfuse.setup_sum(release_with("other.exe", "\"sha256:$sum\"")) is .None && transfuse.setup_sum(std.bytes.of_str("<html>")) is .None
+    provide { std.sys.MemFs } {
+        std.sys.Fs.make_dir_all("/apps/one")?
+        std.sys.Fs.make_dir_all("/apps/two")?
+        std.sys.Fs.write("/apps/one/Uninstall.exe", b"x".clone())?
+        std.sys.Fs.make_dir_all("C:\\My apps\\one")?
+        std.sys.Fs.write(std.path.join("C:\\My apps\\one", "Uninstall.exe"), b"x".clone())?
+        assert transfuse.from_setup("C:\\My apps\\one\\Transfuse.exe") && !transfuse.from_setup("C:\\My apps\\Transfuse.exe")
+        assert transfuse.from_setup("/apps/one/Transfuse.exe") && !transfuse.from_setup("/apps/two/Transfuse.exe") && !transfuse.from_setup("")
+        let s = App.start("/box")
+        s.newer = "99.0.0"
+        assert get_words(s) == "Get 99.0.0"
+        s.in_place = true
+        assert get_words(s) == "Update to 99.0.0"
+        s.getting = .Sum
+        assert get_words(s) == "Updating..."
+        s.getting = .Failed
+        assert get_words(s) == "Get 99.0.0"
+    }
+}
+
+test "it gets the installer when asked, and only keeps the right one" {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("TRANSFUSE_LIVE") is .None { return }
+        let dir = std.path.join(std.sys.Env.var("RUNNER_TEMP") ?? std.sys.Env.var("TMPDIR") ?? "/tmp", "transfuse-get")
+        let wire: Option<transfuse.Wire> = .None
+        defer if move wire is .Some(w) { transfuse.Wire.drop(move w) }
+        // The right one, another file than GitHub said, a release without an installer, and no answer.
+        for (version, port, good) in [("99.0.0", "8765", true), ("98.0.0", "8765", false), ("97.0.0", "8765", false), ("99.0.0", "1", false)] {
+            let path = std.path.join(dir, transfuse.SETUP)
+            let _: Option<()> = try std.sys.Fs.remove(path)
+            let s = App.start(dir)
+            s.in_place = true
+            s.newer = version.clone()
+            s.info_url = "http://127.0.0.1:$port/release"
+            s.files_url = "http://127.0.0.1:$port/files"
+            assert !fetch_new(mut s, mut wire, dir) && wire is .None
+            tell(mut s, .GetNew)
+            let end = transfuse.now_ms() + 10_000
+            let _ = fetch_new(mut s, mut wire, dir)
+            while s.is_getting() && !(s.getting is .Ready { .. }) && transfuse.now_ms() < end { let _ = fetch_new(mut s, mut wire, dir); std.sys.Clock.sleep(std.time.millis(1)) }
+            assert (s.getting is .Ready { .. }) == good && (s.getting is .Failed) != good && wire is .None
+            let kept: Option<bool> = try std.sys.Fs.exists(path)
+            assert kept == .Some(good) && s.updates_itself() == good
+        }
+        // Turning the updates off stops it.
+        let s = App.start(dir)
+        s.in_place = true
+        s.newer = "99.0.0"
+        s.info_url = "http://127.0.0.1:8765/release"
+        tell(mut s, .GetNew)
+        assert fetch_new(mut s, mut wire, dir) && s.is_getting()
+        tell(mut s, .Updates(false))
+        assert fetch_new(mut s, mut wire, dir) && s.getting is .None && wire is .None
+        std.sys.Fs.remove_tree(dir)?
+    }
+}

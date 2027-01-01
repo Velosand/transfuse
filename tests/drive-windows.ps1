@@ -363,4 +363,20 @@ OnScreen 'after full screen'
 Keys '%{F4}'
 if (!(WaitFor { $p.HasExited })) { Fail 'closing after a zoom' }
 if ($outside) { Fail "keeping the window on the screen: $($outside -join ', ')" }
+
+# Updates it the way the app does: the installer starts first, waits for the app to close, and opens the new one.
+$setup = "$PWD\build\transfuse-windows-x86_64-setup.exe"
+if ((Test-Path "$(Split-Path $App)\Uninstall.exe") -and (Test-Path $setup)) {
+    $p = Start-Process $App -PassThru
+    [void](WaitFor { $p.Refresh(); $p.MainWindowHandle -ne 0 }); Start-Sleep 2
+    $u = Start-Process $setup '/S', '/UPDATE' -PassThru; $null = $u.Handle; Start-Sleep 2
+    if ($u.HasExited) { Fail 'waiting for the app to close' }
+    [void]$p.CloseMainWindow()
+    if (!(WaitFor { $u.HasExited }) -or $u.ExitCode) { Fail 'updating' }
+    if (!(WaitFor { $script:p = Get-Process Transfuse -ErrorAction SilentlyContinue | Where-Object MainWindowHandle -ne 0; $p })) { Fail 'opening the new version' }
+    if ($p.Path -ne $App) { Fail "updating in its own folder, not $($p.Path)" }
+    Start-Sleep 2; Shot updated
+    [void]$p.CloseMainWindow()
+    if (!(WaitFor { $p.HasExited })) { Fail 'closing the new version' }
+}
 'RESULT everything worked'

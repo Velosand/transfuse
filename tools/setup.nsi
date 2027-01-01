@@ -3,6 +3,7 @@
 Unicode true
 !include MUI2.nsh
 !include LogicLib.nsh
+!include FileFunc.nsh
 !define UNINSTALL "Software\Microsoft\Windows\CurrentVersion\Uninstall\Transfuse"
 
 Name "Transfuse"
@@ -31,15 +32,40 @@ VIAddVersionKey "LegalCopyright" "MIT License"
 !insertmacro MUI_UNPAGE_INSTFILES
 !insertmacro MUI_LANGUAGE "English"
 
+; 1 if the app started this to update itself, with /S /UPDATE. It is still closing then, and is opened again.
+Var UPDATE
+
+Function .onInit
+  ${GetParameters} $0
+  ClearErrors
+  ${GetOptions} $0 "/UPDATE" $1
+  ${IfNot} ${Errors}
+    StrCpy $UPDATE 1
+  ${EndIf}
+FunctionEnd
+
 ; Windows can't replace or remove an app that is open.
 !macro CLOSED
   ${If} ${FileExists} "$INSTDIR\Transfuse.exe"
+    StrCpy $1 0
     ${Do}
       ClearErrors
       FileOpen $0 "$INSTDIR\Transfuse.exe" a
       ${IfNot} ${Errors}
         FileClose $0
         ${ExitDo}
+      ${EndIf}
+      ${If} $UPDATE == 1
+        ; Up to 20 seconds. After that something else has it open, such as an AI tool that uses it.
+        ${If} $1 < 100
+          IntOp $1 $1 + 1
+          Sleep 200
+          ${Continue}
+        ${EndIf}
+        MessageBox MB_RETRYCANCEL "Transfuse is still in use, maybe by an AI tool. Close that, then choose Retry." IDRETRY +3
+        SetErrorLevel 2
+        Abort
+        ${Continue}
       ${EndIf}
       MessageBox MB_RETRYCANCEL "Transfuse is open. Close it, then choose Retry." /SD IDCANCEL IDRETRY +3
       SetErrorLevel 2
@@ -69,6 +95,9 @@ Section
   WriteRegDWORD HKCU "${UNINSTALL}" "NoRepair" 1
   SectionGetSize 0 $0
   WriteRegDWORD HKCU "${UNINSTALL}" "EstimatedSize" $0
+  ${If} $UPDATE == 1
+    Exec '"$INSTDIR\Transfuse.exe"'
+  ${EndIf}
 SectionEnd
 
 ; Only what the installer made. The folder stays if there is anything else in it.
