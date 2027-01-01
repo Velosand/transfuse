@@ -289,6 +289,7 @@ test "scripts are typed in their tab and run in the window" {
         finish(mut s)
         assert s.result is .Some(r) && r.status == 200 && s.carry.passed() == "1 test passed"
         assert s.sent.text.starts_with("GET /x?n=1 HTTP/1.1\n") && s.sent.text.ends_with("What the scripts wrote:\nhello")
+        assert s.console.text.starts_with("GET http://127.0.0.1:8765/x?n=1: 200 in ") && s.console.text.ends_with("\n  hello")
         // The request itself stays as it was.
         assert s.url == "127.0.0.1:8765/x" && s.saved[0].request.after == s.after.text && !s.previous_reply()
         assert send_to(mut s, "127.0.0.1:8765/x?{{v}}") == 200 && s.sent.text.starts_with("GET /x?w&n=1 HTTP/1.1\n")
@@ -296,6 +297,12 @@ test "scripts are typed in their tab and run in the window" {
         tell(mut s, .Tab(.Before))
         tell(mut s, .Act { which: .Before, act: .Insert { text: "\nnope()\n" }, pane: transfuse.Pane {} })
         assert send_to(mut s, "127.0.0.1:8765/x") == 0 && s.result is .Some(r) && r.error.contains("The script, line 2: ReferenceError") && !s.sending
+        assert s.console.text.contains("\nGET http://127.0.0.1:8765/x: Not sent. The script, line 2: ReferenceError")
+        tell(mut s, .Tab(.Console))
+        assert s.shown() is .Console
+        tell(mut s, .ClearConsole)
+        assert s.console.text.is_empty()
+        tell(mut s, .Tab(.Reply))
         // The window goes on while a request of a script is on its way, and can stop it.
         s.before = transfuse.Code.of("await pm.sendRequest('http://127.0.0.1:8765/events/forever'); pm.variables.set('done', 1)", "js", true)
         s.dirty = true
@@ -340,6 +347,8 @@ test "scripts are typed in their tab and run in the window" {
         tell(mut s, .StartRun)
         finish(mut s)
         assert s.run.sent == 2 && s.run.bad == 1 && s.run.log.text.contains("Row 2: 1 of 1 failed\n    200  GET  R/1  Test failed: q.")
+        // The console also has the requests of a run.
+        assert s.console.text.split("GET http://127.0.0.1:8765/x?q=").len() == 3 && s.console.text.contains("\n  Test failed: q.")
         // A script can leave a request out, and choose the next one.
         transfuse.save(dir, "R/1", transfuse.Request { url: "127.0.0.1:8765/x", after: "pm.execution.setNextRequest('3')" })?
         transfuse.save(dir, "R/2", transfuse.Request { url: "127.0.0.1:8765/x" })?

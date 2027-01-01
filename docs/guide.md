@@ -456,7 +456,7 @@ A script is a bit of JavaScript that runs before a request is sent, or after its
 
 1. Open the request and click Scripts.
 2. Choose Before sending or After the reply, and type the script.
-3. Send the request. The tests of the script are listed under Checks. What it writes with `console.log`, and each request it sends, is at the end of the Sent tab.
+3. Send the request. The tests of the script are listed under Checks. What it writes with `console.log`, and each request it sends, is in the [Console](#console) and at the end of the Sent tab.
 
 The commands have the same names as in Postman. This one goes before the request, and signs it:
 
@@ -508,6 +508,14 @@ The older names, such as `postman.setEnvironmentVariable`, `tests` and `response
 - **Requests of a script:** they go through your proxy, with your [client certificates](#client-certificates). `{{names}}` in them aren't filled in, so use `pm.variables.replaceIn`. In the window they use your cookies too. A script can send 50 of them, one after another, and each can take a minute.
 - **When an error is right:** if a test looks at the status and passes, a status such as 404 counts as good.
 
+### Console
+
+The Console tab beside the reply lists every request you have sent since you opened the app, also those of a run. Each has its address, its status and its time. Under it is what its scripts wrote with `console.log`, and what went wrong in a script or a test.
+
+- **Passwords and tokens** are hidden, like in the Sent tab.
+- **Clear** empties it. It is only kept in memory, and the oldest lines go when it gets long.
+- **In a small window** the tab isn't there. Make the reply wider to see it.
+
 ### Scripts from someone else
 
 Scripts that come with an import, or with a folder from git, are off until you turn them on. Read them in the Scripts tab, then click Turn on there. That is for the whole collection, and only on your computer. Turn off stops them again. If you write the first script of a collection yourself, it is on right away.
@@ -515,7 +523,7 @@ Scripts that come with an import, or with a folder from git, are off until you t
 A script can read the values of the request, its folders and its environment, such as a password. It can put them into the request, or send them anywhere with `pm.sendRequest`. That is why you should read it first. These limits are always there:
 
 - It can't open files or start programs. It runs in a separate program that has no commands for that.
-- Transfuse sends its requests, and lists each of them in the Sent tab and in the output of `transfuse run`. A run in the window doesn't list them, so send a request by itself to see them.
+- Transfuse sends its requests, and lists each of them in the Sent tab and in the output of `transfuse run`. For a run in the window, look in the [Console](#console).
 - It can't add a file to a request.
 - It is stopped after 2 seconds of work, without the time it waits for a reply, or if it needs more than 256 MB of memory.
 

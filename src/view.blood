@@ -304,6 +304,8 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                         tab(p, mut v, "reply", if s.on_socket() || (s.on_rpc() && s.reply.lang == "log") { "Messages" } else { "Reply" }, .Reply, s.shown(), near)
                         tab(p, mut v, "head", "Headers", .ReplyHead, s.shown(), near)
                         if !s.on_socket() && !s.on_rpc() { tab(p, mut v, "sent", "Sent", .Sent, s.shown(), near); tab(p, mut v, "example", "Example", .Example, s.shown(), near) }
+                        // A small window has no room for it.
+                        if !s.on_socket() && !s.on_rpc() && main_w - half - 1.0 >= CONSOLE_W { tab(p, mut v, "console", "Console", .Console, s.shown(), near) }
                         v.space()
                         outcome(s, mut v, main_w - half - 1.0)
                     }
@@ -1211,9 +1213,17 @@ priv fn tab(p: Paint, mut v: ui.View<Msg>, key: str, label: str, which: Which, n
 
 /// The tabs of the reply have less space around them below this width.
 priv const TIGHT: f32 = 600.0
+/// The reply has a tab for the console from this width.
+priv const CONSOLE_W: f32 = 430.0
 
 priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let p = s.paint()
+    if s.shown() is .Console {
+        if s.console.text.is_empty() { return }
+        ui.kit.button(mut v, "clear", "Clear", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .ClearConsole)
+        ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyReply)
+        return
+    }
     if !s.run.dir.is_empty() || s.shown() is .Example { return }
     if s.live is .Some(e) {
         v.text("status", "Live", v.style(ui.Style { color: .Some(rgb(p.green)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) }))
@@ -1243,8 +1253,8 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
     let ink = if r.status < 300 { p.green } else if r.status < 400 { p.blue } else if r.status < 500 { p.amber } else { p.red }
     let code = v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.5, ui.FACE_SEMIBOLD) })
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    // What is left beside the four tabs and the buttons, in letters. Where there is little, the number is enough.
-    let left = (w - if w < TIGHT { 346.0 } else { 378.0 }) / if transfuse.LINUX { 7.4 } else { 6.7 }
+    // What is left beside the tabs and the buttons, in letters. Where there is little, the number is enough.
+    let left = (w - if w < CONSOLE_W { 346.0 } else if w < TIGHT { 405.0 } else { 445.0 }) / if transfuse.LINUX { 7.4 } else { 6.7 }
     let facts = "${transfuse.time_text(r.micros)}   ${transfuse.size_text(r.bytes)}"
     let long = if r.rpc.is_empty() { "${r.status} ${meaning(r.status)}" } else { r.rpc.clone() }
     let short = if r.rpc.is_empty() { "${r.status}" } else { r.rpc.clone() }
@@ -1262,6 +1272,11 @@ priv fn outcome(s: App, mut v: ui.View<Msg>, w: f32) {
 priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
     let quiet = ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(13.0, ui.FACE_REGULAR), pad: ui.Insets.all(18.0) }
+    if s.shown() is .Console {
+        if s.console.text.is_empty() { v.text("none", "Every request you send is listed here, with what its scripts write with console.log.", v.style(quiet)) }
+        else { pane(p, mut v, "code", s.console, .Console, w, h, s.mono()) }
+        return
+    }
     if !s.run.dir.is_empty() { run(s, s.run, mut v, w, h); return }
     if s.shown() is .Example { example(s, mut v, w, h); return }
     if s.live is .Some(_) {

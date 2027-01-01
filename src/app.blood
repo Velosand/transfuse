@@ -2,7 +2,7 @@
 namespace transfuse.app
 
 @derive(Copy, Eq)
-pub enum Which { Query, Headers, Body, Auth, Vars, Reply, Pinned, Diff, ReplyHead, Sent, Rows, Graph, GraphVars, Checks, Before, After, Example, Mock }
+pub enum Which { Query, Headers, Body, Auth, Vars, Reply, Pinned, Diff, ReplyHead, Sent, Console, Rows, Graph, GraphVars, Checks, Before, After, Example, Mock }
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
@@ -232,6 +232,7 @@ pub enum Msg {
     Cancel
     HangUp
     CopyReply
+    ClearConsole
     /// Copies every row of the table on show.
     CopyRows
     SaveReply
@@ -409,6 +410,8 @@ pub struct App {
     /// What was sent, and the body that goes with it once curl has reported the headers.
     sent: transfuse.Code = transfuse.Code { lang: "headers", editable: false }
     sent_body: str = ""
+    /// The requests since the app opened, and what their scripts wrote.
+    console: transfuse.Code = transfuse.Code { editable: false, follow: true }
     /// Which half of the window searches its text, and for what. `None` is neither.
     seeking: Option<Which> = .None
     finder: ui.TextField = ui.TextField {}
@@ -605,7 +608,7 @@ pub fn App.request(s: App) -> transfuse.Request {
 }
 
 /// What the reply side shows. Only a request that a mock server can answer has an example.
-pub fn App.shown(s: App) -> Which { if (s.answer is .Example || s.answer is .Sent) && (s.on_socket() || s.on_rpc()) { .Reply } else { s.answer } }
+pub fn App.shown(s: App) -> Which { if (s.answer is .Example || s.answer is .Sent || s.answer is .Console) && (s.on_socket() || s.on_rpc()) { .Reply } else { s.answer } }
 
 /// Shows the example of a request.
 priv fn App.show_example(mut s: App, e: Option<transfuse.Example>) {
@@ -618,6 +621,7 @@ priv fn App.show_example(mut s: App, e: Option<transfuse.Example>) {
 /// The text that a half of the window shows, if it is one: `Body` for the request and `Reply` for the reply.
 pub fn App.text_of(s: App, side: Which) -> Option<Which> {
     if side is .Reply {
+        if s.shown() is .Console { return .Some(.Console) }
         let there = s.run.dir.is_empty() && (s.shown() is .Example || s.live is .Some(_) || s.imported || (!s.sending && s.result is .Some(r) && (r.status > 0 || s.shown() is .Sent || s.displayed() is .Pinned)))
         return if there { .Some(s.displayed()) } else { .None }
     }
@@ -648,6 +652,7 @@ priv fn App.jump(mut s: App, back: bool, stay: bool) {
         .Some(.Diff) => s.diff.jump(back, stay)
         .Some(.ReplyHead) => s.reply_head.jump(back, stay)
         .Some(.Sent) => s.sent.jump(back, stay)
+        .Some(.Console) => s.console.jump(back, stay)
         .Some(.Example) => s.example.jump(back, stay)
         _ => {}
     }
@@ -665,6 +670,7 @@ pub fn App.code(s: App, which: Which) -> view transfuse.Code {
         .Diff => s.diff
         .ReplyHead => s.reply_head
         .Sent => s.sent
+        .Console => s.console
         .Rows => s.run.log
         .Example => s.example
         .Mock => s.mock.log
@@ -1735,7 +1741,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.edited(mut cmds)
             s.suggest(.None, end)
         }
-        .Tab(w) => if w is .Reply || w is .ReplyHead || w is .Sent || w is .Example { s.answer = w } else { s.ask = w }
+        .Tab(w) => if w is .Reply || w is .ReplyHead || w is .Sent || w is .Console || w is .Example { s.answer = w } else { s.ask = w }
         .Act { which, act, pane } => {
             if hinted is .Some(h) && h.side == .Some(which) {
                 match act {
@@ -1807,6 +1813,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Jump { back } => s.jump(back, false)
         .Leave => if hinted is .Some(_) { return } else if listed is .None && !s.settings && s.sharing is .None && s.about is .None && s.seeking is .Some(side) && s.text_of(side) is .Some(_) { s.seeking = .None } else { s.menu = listed; s.update(.Cancel, mut cmds) }
+        .ClearConsole => s.console = transfuse.Code { editable: false, follow: true }
         .CopyReply => s.copied = .Some(s.code(s.displayed()).text.clone())
         .ExampleStatus(t) => { s.example_status = move t; s.noted(mut cmds) }
         .KeepExample => {
@@ -2158,8 +2165,24 @@ priv fn App.judge(mut s: App, r: transfuse.Reply) {
     s.rules = []
 }
 
+/// The text of the Console tab can be this long. The oldest half goes first.
+priv const CONSOLE_MAX: u64 = 200_000
+
+/// Adds a request and what its scripts wrote to the Console tab.
+priv fn App.tell(mut s: App, r: transfuse.Reply, c: transfuse.Carry) {
+    let .Some(a) = s.asking else { return }
+    // One that was never sent still has its `{{names}}`.
+    let sent = if r.status == 0 && r.sent.is_empty() { a.request } else { s.held ?? a.request }
+    let end = if r.status == 0 { r.error.clone() } else { "${r.status} in ${transfuse.time_text(r.micros)}" }
+    let text = "${sent.method} ${transfuse.hide_address(sent.address())}: $end"
+    for line in c.log { text.push("\n  ${line.replace("\n", "\n  ")}") }
+    for line in c.miss { text.push("\n  $line") }
+    for line in text.lines() { s.console.add_line(line, CONSOLE_MAX) }
+}
+
 priv fn App.settle(mut s: App, r: transfuse.Reply) {
     let rowed = s.run.on && !s.run.rows.is_empty()
+    s.tell(r, if rowed { s.run.carry.clone() } else { s.carry.clone() })
     if s.run.on {
         let c = if rowed { s.run.carry.clone() } else { s.carry.clone() }
         s.run.went(.Some(r.clone()), c)
@@ -2205,6 +2228,7 @@ priv fn App.act(mut s: App, which: Which, act: transfuse.Act, pane: transfuse.Pa
         .Diff => change(mut s.diff, act, pane)
         .ReplyHead => change(mut s.reply_head, act, pane)
         .Sent => change(mut s.sent, act, pane)
+        .Console => change(mut s.console, act, pane)
         .Rows => change(mut s.run.log, act, pane)
         .Example => change(mut s.example, act, pane)
         .Mock => change(mut s.mock.log, act, pane)
@@ -2533,6 +2557,7 @@ fn App.fit(mut s: App) -> bool {
     if s.viewing is .Diff { new = s.diff.lay(fits, gutter, c.indent) || new }
     new = s.reply_head.lay(answer, gutter, c.indent) || new
     new = s.sent.lay(answer, gutter, c.indent) || new
+    new = s.console.lay(answer, gutter, c.indent) || new
     new = s.run.log.lay(list, gutter, c.indent) || new
     s.mock.log.lay(list, gutter, c.indent) || new
 }
@@ -2943,6 +2968,7 @@ priv fn App.acted(mut s: App, done: transfuse.Played) needs { std.sys.Fs } {
             .Err(_) if s.run.on && (if rowed { s.run.carry.skipped } else { s.carry.skipped }) => {
                 s.sending = false
                 let c = if rowed { s.run.carry.clone() } else { s.carry.clone() }
+                s.tell(transfuse.Reply { error: "Skipped by its script" }, c)
                 s.run.went(.None, c)
             }
             .Err(why) => s.arrived(transfuse.Reply { error: "Not sent. $why" })

@@ -343,7 +343,7 @@ fn hide(r: Request) -> Request {
     out
 }
 
-fn hide_address(url: str) -> str { let t = Tuck {}; swap_address(url, mut t) }
+pub fn hide_address(url: str) -> str { let t = Tuck {}; swap_address(url, mut t) }
 
 priv fn swap_params(text: str, prefix: str, mut t: Tuck) -> str {
     let out = ""
