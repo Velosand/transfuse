@@ -39,6 +39,7 @@ priv fn varint(b: [u8], mut at: u64) -> Option<u64> {
     while at < b.len() && shift < 64 {
         let x = b[at].to_u64()
         at += 1
+        if shift == 63 && x > 1 { return .None }
         out |= (x & 127) << shift
         if x < 128 { return .Some(out) }
         shift += 7
@@ -59,6 +60,7 @@ fn parts(b: [u8]) -> Option<Vec<Part>> {
     while at < b.len() {
         let key = varint(b, mut at)?
         let p = Part { num: key >> 3, wire: key & 7 }
+        if p.num == 0 { return .None }
         match p.wire {
             0 => p.v = varint(b, mut at)?
             1 | 5 => {
@@ -101,7 +103,7 @@ pub fn Api.learn(mut api: Api, b: [u8]) {
         let part = b[p.a..p.b]
         match p.num {
             3 => api.needs_.push(words(b, p))
-            4 => api.learn_shape(part, ".$pack")
+            4 => api.learn_shape(part, ".$pack", 0)
             5 => api.learn_names(part, ".$pack")
             6 => {
                 let service = ""
@@ -139,7 +141,8 @@ priv fn Api.learn_names(mut api: Api, b: [u8], pack: str) {
     api.names.push(move e)
 }
 
-priv fn Api.learn_shape(mut api: Api, b: [u8], pack: str) {
+priv fn Api.learn_shape(mut api: Api, b: [u8], pack: str, deep: u64) {
+    if deep > DEEP { return }
     let s = MsgType {}
     let all = parts(b) ?? []
     for p in all { if p.num == 1 { s.name = "$pack${words(b, p)}" } }
@@ -161,7 +164,7 @@ priv fn Api.learn_shape(mut api: Api, b: [u8], pack: str) {
                 if x.json.is_empty() { x.json = x.name.clone() }
                 s.slots.push(move x)
             }
-            3 => api.learn_shape(part, "${s.name}.")
+            3 => api.learn_shape(part, "${s.name}.", deep + 1)
             4 => api.learn_names(part, "${s.name}.")
             7 => for q in parts(part) ?? [] { if q.num == 7 && q.v != 0 { s.map = true } }
             _ => {}
@@ -295,6 +298,7 @@ priv fn Api.show_at(api: Api, of: str, b: [u8], deep: u64) -> Option<str> {
                     let v = v?
                     // Nothing, 0 and false aren't sent.
                     let slots = api.shapes[api.shape(s.of)?].slots.clone()
+                    if slots.len() < 2 { return .None }
                     let (key, value) = (member(v, "key"), member(v, "value"))
                     let name = match key { .Null => if slots[0].kind == TEXT { "" } else { api.blank(slots[0], []).replace("\"", "") }, .Str { value } => value.clone(), _ => key.encode() }
                     list.push("${json_text(name)}: ${if !(value is .Null) { value.encode() } else if slots[1].kind == MESSAGE { "{}" } else { api.blank(slots[1], []) }}")
@@ -307,7 +311,7 @@ priv fn Api.show_at(api: Api, of: str, b: [u8], deep: u64) -> Option<str> {
                 let next = p.a
                 while next < p.b {
                     let size: u64 = if s.kind == DOUBLE || s.kind == 6 || s.kind == 16 { 8 } else if s.kind == FLOAT || s.kind == 7 || s.kind == 15 { 4 } else { 0 }
-                    if size == 0 { list.push(api.number(s, varint(b, mut next)?)); continue }
+                    if size == 0 { list.push(api.number(s, varint(b[..p.b], mut next)?)); continue }
                     if size > p.b - next { return .None }
                     list.push(api.number(s, fixed(b, next, size)))
                     next += size
