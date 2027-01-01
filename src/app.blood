@@ -54,8 +54,6 @@ pub enum Msg {
     Open(u64)
     /// Opens or closes a folder.
     Fold(str)
-    /// Opens or closes a folder under Bookmarks.
-    FoldMark(str)
     Find(str)
     Delete
     Name(str)
@@ -312,10 +310,10 @@ pub struct App {
     folder: str = ""
     saved: Vec<transfuse.Saved> = []
     open: Option<u64> = .None
-    /// The folders that show what is in them, the bookmarked ones, and what the list is searched for.
+    /// The folders that show what is in them, and what the list is searched for.
     unfolded: Vec<str> = []
+    /// The folders at the top of the list. One that isn't there now isn't shown. In `unfolded`, a `/` comes before them and what is in them.
     bookmarks: Vec<str> = []
-    marked_open: Vec<str> = []
     find: str = ""
     /// The environments, and the one in use.
     envs: Vec<str> = []
@@ -422,9 +420,8 @@ pub struct App {
     dirty: bool = false
     saving: bool = false
     sure: bool = false
-    /// What was deleted last, whether it is a folder, and any bookmarks that went with it.
+    /// What was deleted last, and whether it is a folder.
     gone: Option<(str, bool)> = .None
-    gone_bookmarks: Vec<str> = []
     about: Option<About> = .None
     hint: Option<Hint> = .None
     /// The sign-in that the open request gets from a folder, and that folder.
@@ -551,13 +548,11 @@ pub struct App {
 pub fn App.start(folder: str) -> App needs { std.sys.Fs } {
     let s = App { folder: folder.clone(), home: folder.clone() }
     transfuse.forget_gone(folder)
-    let loaded = false
     match try transfuse.load(folder) {
-        .Ok(list) => { s.saved = move list; loaded = true }
+        .Ok(list) => s.saved = move list
         .Err(_) => s.trouble = "Could not read $folder"
     }
     s.bookmarks = transfuse.bookmarks_in(folder)
-    if loaded { s.prune_bookmarks() }
     s.envs = transfuse.envs_in(folder)
     s.env = transfuse.chosen_env(folder)
     s.show_vars()
@@ -801,7 +796,6 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
     if s.open is .Some(i) { s.saved[i] = move item } else { s.saved.push(move item) }
     transfuse.order(mut s.saved)
     for i in 0..s.saved.len() { if s.saved[i].name == name { s.open = .Some(i) } }
-    if !old.is_empty() && !transfuse.same_name(old, name) { s.prune_bookmarks() }
     s.show_vars()
     true
 }
@@ -829,10 +823,9 @@ priv fn App.newer_file(mut s: App, i: u64, now: transfuse.Request) {
 pub fn App.look_again(mut s: App) needs { std.sys.Fs } {
     let list: Option<Vec<transfuse.Saved>> = try transfuse.load(s.folder)
     let .Some(list) = move list else { return }
+    s.bookmarks = transfuse.bookmarks_in(s.folder)
     let was: Option<transfuse.Saved> = if s.open is .Some(i) { .Some(s.saved[i].clone()) } else { .None }
     s.saved = move list
-    s.bookmarks = transfuse.bookmarks_in(s.folder)
-    s.prune_bookmarks()
     // Without its file, what is open stays on show like a new request.
     s.open = .None
     if was is .Some(was) { for k in 0..s.saved.len() {
@@ -905,17 +898,6 @@ priv fn App.trust_own(mut s: App, old: str, name: str, r: transfuse.Request) nee
 fn App.unfold(mut s: App, name: str) {
     for dir in transfuse.folders_of(name) { if !s.unfolded.contains(dir) { s.unfolded.push(dir.clone()) } }
 }
-
-/// Whether `saved` has at least one request in the folder `dir`.
-fn has_folder(saved: Vec<transfuse.Saved>, dir: str) -> bool {
-    if dir.is_empty() { return false }
-    let pre = "$dir/"
-    for item in saved { if item.name.starts_with(pre) { return true } }
-    false
-}
-
-/// Whether `dir` is `root` or a folder inside it.
-priv fn is_under(dir: str, root: str) -> bool { dir == root || dir.starts_with("$root/") }
 
 /// The files with values that can be edited now, the closest first, and what to call them.
 pub fn App.scopes(s: App) -> Vec<(str, str)> {
@@ -1460,12 +1442,6 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             if kept.len() == s.unfolded.len() { kept.push(dir) }
             s.unfolded = kept
         }
-        .FoldMark(dir) => {
-            let kept: Vec<str> = []
-            for d in s.marked_open { if d != dir { kept.push(d.clone()) } }
-            if kept.len() == s.marked_open.len() && has_folder(s.saved, dir) { kept.push(dir) }
-            s.marked_open = kept
-        }
         .Find(t) => s.find = move t
         .Open(i) => {
             // Clicking the selected request needn't put the reply away and lose its pin.
@@ -1493,11 +1469,6 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 s.shelf = without(s.shelf, name)
                 s.gone = .Some((name, false))
                 let _ = try s.saved.remove(i)
-                let before = s.bookmarks.clone()
-                s.prune_bookmarks()
-                let lost: Vec<str> = []
-                for b in before { if !s.bookmarks.contains(b) { lost.push(b.clone()) } }
-                s.gone_bookmarks = lost
             }
             s.show(transfuse.Request {})
             s.open = .None
@@ -1505,7 +1476,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
             s.show_vars()
         }
         .Undo => s.undo()
-        .Forget => { s.gone = .None; s.gone_bookmarks = []; transfuse.forget_gone(s.folder) }
+        .Forget => { s.gone = .None; transfuse.forget_gone(s.folder) }
         .Duplicate => s.duplicate(mut cmds)
         .ToUrl => cmds.focus(url_id())
         .ToFind => { s.on_past = false; cmds.focus(root_id().child("side").child("find")) }
@@ -1525,7 +1496,12 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .AboutKeep => s.rename_folder()
         .AboutDelete => if s.about is .Some(x) { if x.sure { s.delete_folder(x.dir.clone()) } else { s.about = .Some(About { sure: true, ..x.clone() }) } }
         .AboutSign { name, value } => if s.about is .Some(x) { let (kind, pairs) = transfuse.sign_in_of(x.sign); s.sign_folder(kind, transfuse.with_value(pairs, name, value)) }
-        .AboutBookmark => s.toggle_bookmark()
+        .AboutBookmark => if s.about is .Some(x) {
+            let kept: Vec<str> = []
+            for b in s.bookmarks { if b != x.dir { kept.push(b.clone()) } }
+            if kept.len() == s.bookmarks.len() { kept.push(x.dir.clone()) }
+            s.keep_bookmarks(kept)
+        }
         .LetScripts(on) => {
             let root = transfuse.root_of(transfuse.join_name(transfuse.clean_folder(transfuse.split_name(s.name).0), "x"))
             if !transfuse.let_run(s.folder, root, .Some(on)) { s.trouble = "Could not save to ${s.folder}"; return }
@@ -1956,7 +1932,6 @@ priv fn App.note(mut s: App, note: str, on: bool, mut cmds: ui.Cmds<Msg>) {
 /// Reads the list again after something in the folder has moved, and opens `name`, or nothing if it isn't there.
 fn App.read_again(mut s: App, name: str) needs { std.sys.Fs } {
     match try transfuse.load(s.folder) { .Ok(list) => s.saved = move list, .Err(_) => { s.trouble = "Could not read ${s.folder}"; return } }
-    s.prune_bookmarks()
     s.open = .None
     s.shelf = []
     for k in 0..s.saved.len() { if s.saved[k].name == name { s.unfold(name.clone()); s.open_saved(k); return } }
@@ -1984,6 +1959,17 @@ priv fn App.open_name(s: App) -> str { if s.open is .Some(i) { s.saved[i].name.c
 /// Whether something goes on that needs the files where they are.
 priv fn App.busy(s: App) -> bool { s.sending || s.run.on || !s.mock.dir.is_empty() || !(s.talk.line is .Off) }
 
+priv fn App.keep_bookmarks(mut s: App, list: Vec<str>) needs { std.sys.Fs } {
+    if transfuse.keep_bookmarks(s.folder, list) { s.bookmarks = list.clone() } else { s.trouble = "Could not save to ${s.folder}" }
+}
+
+/// The folders after `from` became `to`.
+fn moved(list: Vec<str>, from: str, to: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for d in list { out.push(if "$d/".starts_with("$from/") { "$to${d[from.len()..d.len()]}" } else { d.clone() }) }
+    out
+}
+
 priv fn App.rename_folder(mut s: App) needs { std.sys.Fs } {
     let .Some(x) = s.about else { return }
     let x = x.clone()
@@ -2003,27 +1989,15 @@ priv fn App.rename_folder(mut s: App) needs { std.sys.Fs } {
     transfuse.drop_empty(s.folder, transfuse.split_name(x.dir).0)
     let open = s.open_name()
     if open.starts_with("${x.dir}/") { open = "$to${open[x.dir.len()..open.len()]}" }
-    for i in 0..s.unfolded.len() {
-        let d = s.unfolded[i].clone()
-        if is_under(d, x.dir) { s.unfolded[i] = "$to${d[x.dir.len()..d.len()]}" }
-    }
+    s.unfolded = moved(moved(s.unfolded, x.dir, to), "/${x.dir}", "/$to")
+    let marks = moved(s.bookmarks, x.dir, to)
+    if marks != s.bookmarks { s.keep_bookmarks(marks) }
     // The collection is still the same one.
     if !x.dir.contains("/") && !to.contains("/") {
         let may = transfuse.may_run(s.folder, x.dir)
         let _ = transfuse.let_run(s.folder, x.dir, .None)
         let _ = transfuse.let_run(s.folder, to, may)
     }
-    for i in 0..s.marked_open.len() {
-        let d = s.marked_open[i].clone()
-        if is_under(d, x.dir) { s.marked_open[i] = "$to${d[x.dir.len()..d.len()]}" }
-    }
-    let marked: Vec<str> = []
-    let moved = false
-    for d in s.bookmarks {
-        let next = if is_under(d, x.dir) { moved = true; "$to${d[x.dir.len()..d.len()]}" } else { d.clone() }
-        if !marked.contains(next) { marked.push(next) }
-    }
-    if moved { s.bookmarks = marked; s.keep_bookmarks() }
     s.about = .None
     s.run = Run {}
     s.read_again(open)
@@ -2035,14 +2009,10 @@ priv fn App.delete_folder(mut s: App, dir: str) needs { std.sys.Fs } {
     if why.is_empty() && (try transfuse.throw_out(s.folder, dir)) is .Err(_) { why = "The folder couldn't be deleted." }
     if !why.is_empty() { if s.about is .Some(x) { s.about = .Some(About { trouble: why, sure: false, ..x.clone() }) }; return }
     transfuse.drop_empty(s.folder, transfuse.split_name(dir).0)
-    let before = s.bookmarks.clone()
     s.gone = .Some((dir.clone(), true))
     s.about = .None
     s.run = Run {}
     s.read_again(open)
-    let lost: Vec<str> = []
-    for b in before { if !s.bookmarks.contains(b) { lost.push(b.clone()) } }
-    s.gone_bookmarks = lost
 }
 
 /// Brings back what was deleted last.
@@ -2054,10 +2024,8 @@ priv fn App.undo(mut s: App) needs { std.sys.Fs } {
     let end = if is_dir { "" } else { ".http" }
     if (try transfuse.bring_back(s.folder, "$name$end", "$to$end")) is .Err(_) { s.trouble = "Could not bring $name back"; return }
     s.gone = .None
-    let restore = std.mem.replace(mut s.gone_bookmarks, [])
     let open = if is_dir { s.open_name() } else { to.clone() }
     s.read_again(open)
-    if !restore.is_empty() { s.restore_bookmarks(restore) }
     if is_dir { s.unfold("$to/x") }
 }
 
@@ -2068,57 +2036,6 @@ priv fn App.sign_folder(mut s: App, kind: transfuse.Kind, pairs: Vec<transfuse.P
     s.about = .Some(About { sign: text, trouble: if done { "" } else { "Could not save to ${s.folder}" }, ..x.clone() })
     s.revision += 1
     s.show_vars()
-}
-
-priv fn App.keep_bookmarks(mut s: App) needs { std.sys.Fs } {
-    if !transfuse.keep_bookmarks(s.folder, s.bookmarks) { s.trouble = "Could not save to ${s.folder}" }
-}
-
-/// Drops open-under-Bookmarks entries that no longer belong to a bookmarked folder.
-priv fn App.prune_marked_open(mut s: App) {
-    let kept: Vec<str> = []
-    for d in s.marked_open {
-        if !has_folder(s.saved, d) || kept.contains(d) { continue }
-        let under = false
-        for b in s.bookmarks { if is_under(d, b) { under = true; break } }
-        if under { kept.push(d.clone()) }
-    }
-    s.marked_open = kept
-}
-
-/// Drops bookmarks for folders that no longer exist, and writes the file again if any went.
-priv fn App.prune_bookmarks(mut s: App) needs { std.sys.Fs } {
-    let kept: Vec<str> = []
-    for b in s.bookmarks { if has_folder(s.saved, b) && !kept.contains(b) { kept.push(b.clone()) } }
-    if kept.len() != s.bookmarks.len() {
-        s.bookmarks = kept
-        s.keep_bookmarks()
-    }
-    s.prune_marked_open()
-}
-
-/// Brings back bookmarks that went away with a deleted folder or request, if their folder is back.
-priv fn App.restore_bookmarks(mut s: App, list: Vec<str>) needs { std.sys.Fs } {
-    let changed = false
-    for b in list {
-        if has_folder(s.saved, b) && !s.bookmarks.contains(b) { s.bookmarks.push(b.clone()); changed = true }
-    }
-    if changed { s.keep_bookmarks() }
-}
-
-priv fn App.toggle_bookmark(mut s: App) needs { std.sys.Fs } {
-    let .Some(x) = s.about else { return }
-    let x = x.clone()
-    let next: Vec<str> = []
-    let had = false
-    for b in s.bookmarks { if b == x.dir { had = true } else { next.push(b.clone()) } }
-    if !had && has_folder(s.saved, x.dir) { next.push(x.dir.clone()) }
-    let done = transfuse.keep_bookmarks(s.folder, next)
-    if done {
-        s.bookmarks = next
-        if had { s.prune_marked_open() }
-    }
-    s.about = .Some(About { sure: false, trouble: if done { "" } else { "Could not save to ${s.folder}" }, ..x })
 }
 
 /// How many names are suggested at once.

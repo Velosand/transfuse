@@ -441,22 +441,15 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
             if !s.keep_past { v.text("hint", "The history is off. You can turn it on in Settings.", hint) }
             else if s.past.is_empty() { v.text("hint", "Requests you send are listed here, the newest first.", hint) }
         } else {
-            let marks = bookmark_lines(s)
+            let marks = marked_lines(s)
             let all = lines(s)
             v.scroll("list", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
                 if !marks.is_empty() {
-                    v.row("marks_head", ui.Box { h: .Fixed(22.0), gap: 4.0, align: .Center, style: v.style(ui.Style { pad: ui.Insets { left: 8.0, top: 2.0, right: 4.0, bottom: 0.0 } }) }) { mut v =>
-                        v.system_symbol("star", "star.fill", 12.0, 9.0, 1u8, .Color { color: rgb(p.quiet) })
-                        v.text_box("label", "Bookmarks", .Fill, .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(11.5, ui.FACE_MEDIUM) }))
-                    }
-                    v.col("marks", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
-                        for i in 0..marks.len() { line_row(s, mut v, i, marks[i], true) }
-                    }
-                    v.spacer("marks_pad", .Fill, .Fixed(4.0))
-                    v.rect("marks_line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) })
-                    v.spacer("marks_gap", .Fill, .Fixed(4.0))
+                    v.text("marks_head", "Bookmarks", v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(11.5, ui.FACE_MEDIUM), pad: ui.Insets { left: 8.0, top: 4.0, right: 4.0, bottom: 4.0 } }))
+                    v.col("marks", ui.Box { gap: 1.0 }) { mut v => for i in 0..marks.len() { line_row(s, mut v, i, marks[i]) } }
+                    v.col("marks_end", ui.Box { h: .Fixed(9.0), justify: .Center }) { mut v => v.rect("line", ui.Box { w: .Fill, h: .Fixed(1.0), style: v.style(ui.Style { bg: .Some(rgb(p.edge)) }) }) }
                 }
-                for i in 0..all.len() { line_row(s, mut v, i, all[i], false) }
+                for i in 0..all.len() { line_row(s, mut v, i, all[i]) }
             }
             if s.saved.is_empty() {
                 v.text("hint", "Requests you send are kept here, as files in this folder:", hint)
@@ -872,7 +865,7 @@ priv fn about(s: App, x: About, mut v: ui.View<Msg>) {
                 sign_rows(p, mut v, kind, pairs, true)
                 v.text("whose", "Every request in this folder uses this sign-in, unless it has its own.", quiet)
                 if !x.trouble.is_empty() { v.text("trouble", x.trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
-                v.row("end", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                v.row("end", ui.Box { h: .Fixed(28.0), align: .Center }) { mut v =>
                     ui.kit.button(mut v, "bookmark", if s.bookmarks.contains(x.dir) { "Remove bookmark" } else { "Bookmark" }, ui.kit.ButtonStyle { size: .Sm }, p.kit, .AboutBookmark)
                     v.space()
                     let count: u64 = 0
@@ -1028,71 +1021,42 @@ priv fn get_words(s: App) -> str {
     if s.is_getting() { "Updating..." } else if s.updates_itself() { "Update to ${s.newer}" } else if s.place.way is .Command { if s.commanded { "Copied" } else { "Copy the command for ${s.newer}" } } else { "Get ${s.newer}" }
 }
 
-/// The bookmarked folders to show at the top of the list. Hidden while searching.
-fn shown_bookmarks(s: App) -> Vec<str> {
-    let out: Vec<str> = []
-    if !s.find.trim().is_empty() { return out }
-    for dir in s.bookmarks { if has_folder(s.saved, dir) { out.push(dir.clone()) } }
-    out
-}
-
-/// The bookmarked folders and any open folders and requests inside them.
-fn bookmark_lines(s: App) -> Vec<Line> {
-    let out: Vec<Line> = []
-    for root in shown_bookmarks(s) {
-        let root_open = s.marked_open.contains(root)
-        out.push(Line { deep: 0, name: root.clone(), dir: root.clone(), open: root_open })
-        if !root_open { continue }
-        let pre = "$root/"
-        let before: Vec<str> = []
-        for i in 0..s.saved.len() {
-            let item = s.saved[i]
-            if !item.name.starts_with(pre) { continue }
-            let tail = item.name[pre.len()..item.name.len()].clone()
-            let dirs = transfuse.folders_of(tail)
-            let shown = true
-            for k in 0..dirs.len() {
-                let full = "$root/${dirs[k]}"
-                let open = s.marked_open.contains(full)
-                if shown && !(k < before.len() && before[k] == dirs[k]) {
-                    out.push(Line { deep: k + 1, name: transfuse.split_name(dirs[k]).1.clone(), dir: full.clone(), open })
-                }
-                if !open { shown = false }
-            }
-            if shown { out.push(Line { deep: dirs.len() + 1, name: transfuse.split_name(tail).1.clone(), at: .Some(i) }) }
-            before = dirs
-        }
-    }
-    out
-}
-
-/// One line of the list: a folder, or the request `saved[at]`.
-struct Line { deep: u64, name: str, dir: str = "", at: Option<u64> = .None, open: bool = false }
+/// One line of the list: a folder, or the request `saved[at]`. `mark` is `/` under Bookmarks. See `App.bookmarks`.
+struct Line { deep: u64, name: str, dir: str = "", mark: str = "", at: Option<u64> = .None, open: bool = false }
 
 /// The lines to show. A search shows every request that matches, in its folders.
-fn lines(s: App) -> Vec<Line> {
+fn lines(s: App) -> Vec<Line> { let out: Vec<Line> = []; lines_in(s, "", "", mut out); out }
+
+/// The bookmarked folders, and what is in the open ones. A search doesn't show them.
+fn marked_lines(s: App) -> Vec<Line> {
     let out: Vec<Line> = []
+    if s.find.trim().is_empty() { for b in s.bookmarks { lines_in(s, b, "/", mut out) } }
+    out
+}
+
+priv fn lines_in(s: App, root: str, mark: str, mut out: Vec<Line>) {
+    let top = if root.is_empty() { 0 } else { transfuse.folders_of(root).len() }
     let find = transfuse.low(s.find.trim())
     let before: Vec<str> = []
     for i in 0..s.saved.len() {
         let item = s.saved[i]
+        if !root.is_empty() && !item.name.starts_with("$root/") { continue }
         if !find.is_empty() && !transfuse.low(item.name).contains(find) && !transfuse.low(item.request.url).contains(find) { continue }
         let dirs = transfuse.folders_of(item.name)
         let shown = true
-        for k in 0..dirs.len() {
-            let open = !find.is_empty() || s.unfolded.contains(dirs[k])
+        for k in top..dirs.len() {
+            let open = !find.is_empty() || s.unfolded.contains("$mark${dirs[k]}")
             if shown && !(k < before.len() && before[k] == dirs[k]) {
-                out.push(Line { deep: k, name: transfuse.split_name(dirs[k]).1.clone(), dir: dirs[k].clone(), open })
+                out.push(Line { deep: k - top, name: if dirs[k] == root { root.clone() } else { transfuse.split_name(dirs[k]).1.clone() }, dir: dirs[k].clone(), mark: mark.clone(), open })
             }
             if !open { shown = false }
         }
-        if shown { out.push(Line { deep: dirs.len(), name: transfuse.split_name(item.name).1.clone(), at: .Some(i) }) }
+        if shown { out.push(Line { deep: dirs.len() - top, name: transfuse.split_name(item.name).1.clone(), at: .Some(i) }) }
         before = dirs
     }
-    out
 }
 
-priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line, mark: bool) {
+priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line) {
     let p = s.paint()
     let on = l.at is .Some(_) && l.at == s.open
     let bg = if on { rgb(p.edge) } else { ui.Color.clear() }
@@ -1107,7 +1071,7 @@ priv fn line_row(s: App, mut v: ui.View<Msg>, i: u64, l: Line, mark: bool) {
             v.text_box("method", if method.len() > 5 { method[0..3].clone() } else { method.clone() }, .Fixed(34.0), .Hug, tag)
             v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
         } else {
-            v.on_click(if mark { .FoldMark(l.dir.clone()) } else { .Fold(l.dir.clone()) })
+            v.on_click(.Fold("${l.mark}${l.dir}"))
             v.system_symbol("chev", if l.open { "chevron.down" } else { "chevron.right" }, 12.0, 10.0, 1u8, .Color { color: rgb(p.quiet) })
             v.text_box("name", l.name, .Fill, .Fixed(17.0), label)
             v.stack("about", ui.Box { w: .Fixed(22.0), h: .Fixed(22.0) }) { mut v =>

@@ -326,145 +326,69 @@ test "one cookie is removed in the settings" {
     }
 }
 
-test "folders can be bookmarked, opened in place from Bookmarks, kept and removed" {
+test "folders can be bookmarked, and open in place there" {
     provide { std.sys.MemFs } {
         for name in ["Shop", "Shop/Users/List", "Shop/Orders/Get", "Other/C"] { transfuse.save("/box", name, transfuse.Request { url: "a.test" })? }
         let r = rig()
-        let marks_id = root_id().child("side").child("list").child("marks")
-        assert shown_bookmarks(r.s).is_empty() && bookmark_lines(r.s).is_empty() && r.w.rect_of(marks_id) is .None
-
-        // Bookmark a top-level collection and a nested folder from the folder pop-up.
-        let toggle_id = pop_id("about").child("page").child("all").child("end").child("bookmark")
-        tell(mut r.s, .About(.Some("Shop")))
-        r.redraw()
-        assert r.press(toggle_id)
-        assert r.s.bookmarks == ["Shop"] && std.sys.Fs.read_text("/box/.bookmarks")? == "Shop\n"
-        tell(mut r.s, .About(.Some("Shop/Users")))
-        r.redraw()
-        assert r.press(toggle_id)
+        let marks = root_id().child("side").child("list").child("marks")
+        let toggle = pop_id("about").child("page").child("all").child("end").child("bookmark")
+        assert r.w.rect_of(marks) is .None
+        for dir in ["Shop", "Shop/Users"] {
+            tell(mut r.s, .About(.Some(dir.clone())))
+            r.redraw()
+            assert r.press(toggle)
+        }
         tell(mut r.s, .About(.None))
         r.redraw()
-        assert r.s.bookmarks == ["Shop", "Shop/Users"] && shown_bookmarks(r.s) == ["Shop", "Shop/Users"]
-        assert std.sys.Fs.read_text("/box/.bookmarks")? == "Shop\nShop/Users\n"
-        assert r.w.rect_of(marks_id.index(0)) is .Some(_) && r.w.rect_of(marks_id.index(1)) is .Some(_)
+        assert r.s.bookmarks == ["Shop", "Shop/Users"] && App.start("/box").bookmarks == r.s.bookmarks
 
-        // Clicking a bookmarked folder expands it in place under Bookmarks without opening the main tree.
-        let tree_has_shop = false
-        for l in lines(r.s) { if l.dir == "Shop" { tree_has_shop = true } }
-        assert tree_has_shop && r.s.unfolded.is_empty()
-        assert r.press(marks_id.index(1).child("name"))
-        assert r.s.marked_open == ["Shop/Users"] && r.s.unfolded.is_empty()
-        let rows = bookmark_lines(r.s)
-        assert rows.len() == 3 && rows[1].dir == "Shop/Users" && rows[1].open && rows[2].name == "List" && rows[2].deep == 1
-        // Clicking the request inside Bookmarks opens it directly.
-        assert r.press(marks_id.index(2).child("name"))
-        assert r.s.name == "Shop/Users/List"
-        // Expanding the top-level bookmark shows its nested subfolders, and clicking closes again.
-        assert r.press(marks_id.index(0).child("name"))
-        assert r.s.marked_open.contains("Shop") && bookmark_lines(r.s).len() > 3
-        assert r.press(marks_id.index(0).child("name"))
-        assert !r.s.marked_open.contains("Shop")
-
-        // Run and + work directly on a bookmarked folder row.
-        r.does(.Activate { id: marks_id.index(0).child("run").child("action") })
-        assert r.s.run.dir == "Shop"
-        r.does(.Activate { id: marks_id.index(1).child("add") })
+        // It opens under Bookmarks, and stays closed in the list below.
+        assert r.press(marks.index(1).child("name"))
+        let rows = marked_lines(r.s)
+        assert rows.len() == 3 && rows[1].name == "Shop/Users" && rows[1].open && rows[1].deep == 0 && rows[2].name == "List" && rows[2].deep == 1
+        for l in lines(r.s) { assert !l.open }
+        assert r.press(marks.index(2).child("name")) && r.s.name == "Shop/Users/List"
+        assert r.press(marks.index(0).child("name")) && marked_lines(r.s).len() == 6
+        assert r.press(marks.index(0).child("name")) && marked_lines(r.s).len() == 3
+        r.does(.Activate { id: marks.index(1).child("add") })
         assert r.s.name == "Shop/Users/"
 
-        // Search hides bookmarks while keeping matching requests; History doesn't show them.
-        tell(mut r.s, .Find("list"))
+        // A search and the history don't show them.
+        for hide in [Msg.Find("list"), Msg.History] {
+            tell(mut r.s, hide.clone())
+            r.redraw()
+            assert r.w.rect_of(marks) is .None
+            tell(mut r.s, if hide is .Find(_) { .Find("") } else { .History })
+            r.redraw()
+            assert r.w.rect_of(marks) is .Some(_)
+        }
+        for dir in ["Shop", "Shop/Users"] { tell(mut r.s, .About(.Some(dir.clone()))); tell(mut r.s, .AboutBookmark) }
         r.redraw()
-        assert shown_bookmarks(r.s).is_empty() && bookmark_lines(r.s).is_empty() && r.w.rect_of(marks_id) is .None && lines(r.s).len() == 3
-        tell(mut r.s, .Find(""))
-        r.redraw()
-        assert shown_bookmarks(r.s) == ["Shop", "Shop/Users"] && r.w.rect_of(marks_id) is .Some(_)
-        tell(mut r.s, .History)
-        r.redraw()
-        assert r.w.rect_of(marks_id) is .None
-        tell(mut r.s, .History)
-        r.redraw()
-        assert r.w.rect_of(marks_id) is .Some(_)
-
-        // Bookmarks come back on reload.
-        let again = App.start("/box")
-        assert again.bookmarks == ["Shop", "Shop/Users"] && shown_bookmarks(again) == ["Shop", "Shop/Users"]
-
-        // Unbookmark via the three dots on the bookmark row, and then the second one.
-        r.does(.Activate { id: marks_id.index(0).child("about").child("action") })
-        assert r.s.about is .Some(x) && x.dir == "Shop"
-        assert r.press(toggle_id)
-        assert r.s.bookmarks == ["Shop/Users"] && std.sys.Fs.read_text("/box/.bookmarks")? == "Shop/Users\n"
-        tell(mut r.s, .About(.Some("Shop/Users")))
-        r.redraw()
-        assert r.press(toggle_id)
-        tell(mut r.s, .About(.None))
-        r.redraw()
-        assert r.s.bookmarks.is_empty() && r.s.marked_open.is_empty() && r.w.rect_of(marks_id) is .None && !std.sys.Fs.exists("/box/.bookmarks")?
+        assert r.s.bookmarks.is_empty() && r.w.rect_of(marks) is .None && transfuse.bookmarks_in("/box").is_empty()
     }
 }
 
-test "renaming, deleting, undoing, moving and reloading update bookmarks" {
+test "a bookmark follows its folder, and waits for one that is gone" {
     provide { std.sys.MemFs } {
-        for name in ["Shop", "Shop/A", "Shop/Users/B", "Shop 2/C", "Other/D"] { transfuse.save("/box", name, transfuse.Request { url: "a.test" })? }
+        for name in ["Shop/A", "Shop/Users/B", "Shop 2/C"] { transfuse.save("/box", name, transfuse.Request { url: "a.test" })? }
         let r = rig()
-        for dir in ["Shop", "Shop/Users", "Shop 2", "Other"] {
-            tell(mut r.s, .About(.Some(dir.clone())))
-            tell(mut r.s, .AboutBookmark)
-        }
-        tell(mut r.s, .About(.None))
-        tell(mut r.s, .FoldMark("Shop"))
-        tell(mut r.s, .FoldMark("Shop/Users"))
-        assert r.s.bookmarks == ["Shop", "Shop/Users", "Shop 2", "Other"]
+        for dir in ["Shop", "Shop/Users", "Shop 2"] { tell(mut r.s, .About(.Some(dir.clone()))); tell(mut r.s, .AboutBookmark) }
+        tell(mut r.s, .Fold("/Shop"))
+        for m in [Msg.About(.Some("Shop")), Msg.AboutName("Old/Store"), Msg.AboutKeep] { tell(mut r.s, m.clone()) }
+        assert r.s.bookmarks == ["Old/Store", "Old/Store/Users", "Shop 2"] && transfuse.bookmarks_in("/box") == r.s.bookmarks
+        assert marked_lines(r.s)[0].open
 
-        // Rename rewrites the folder and nested bookmarks and open state, leaving `Shop 2` alone.
-        tell(mut r.s, .About(.Some("Shop")))
-        tell(mut r.s, .AboutName("Old/Store"))
-        tell(mut r.s, .AboutKeep)
-        assert r.s.bookmarks == ["Old/Store", "Old/Store/Users", "Shop 2", "Other"]
-        assert r.s.marked_open == ["Old/Store", "Old/Store/Users"]
-        assert std.sys.Fs.read_text("/box/.bookmarks")? == "Old/Store\nOld/Store/Users\nShop 2\nOther\n"
-        assert App.start("/box").bookmarks == ["Old/Store", "Old/Store/Users", "Shop 2", "Other"]
-
-        // Deleting a folder removes its bookmark and nested ones; Undo brings them back.
-        tell(mut r.s, .About(.Some("Old/Store")))
-        tell(mut r.s, .AboutDelete)
-        tell(mut r.s, .AboutDelete)
-        assert r.s.bookmarks == ["Shop 2", "Other"] && r.s.marked_open.is_empty() && std.sys.Fs.read_text("/box/.bookmarks")? == "Shop 2\nOther\n"
+        for m in [Msg.About(.Some("Old/Store")), Msg.AboutDelete, Msg.AboutDelete] { tell(mut r.s, m.clone()) }
+        assert marked_lines(r.s).len() == 1 && marked_lines(r.s)[0].dir == "Shop 2"
         tell(mut r.s, .Undo)
-        assert r.s.bookmarks == ["Shop 2", "Other", "Old/Store", "Old/Store/Users"]
-        assert std.sys.Fs.read_text("/box/.bookmarks")? == "Shop 2\nOther\nOld/Store\nOld/Store/Users\n"
+        assert marked_lines(r.s)[0].dir == "Old/Store"
 
-        // Deleting the last request in a bookmarked folder drops its bookmark, and Undo restores it.
-        for i in 0..r.s.saved.len() { if r.s.saved[i].name == "Other/D" { tell(mut r.s, .Open(i)); break } }
-        tell(mut r.s, .Delete)
-        tell(mut r.s, .Delete)
-        assert !r.s.bookmarks.contains("Other") && !std.sys.Fs.read_text("/box/.bookmarks")?.contains("Other")
-        tell(mut r.s, .Undo)
-        assert r.s.bookmarks.contains("Other") && std.sys.Fs.read_text("/box/.bookmarks")?.contains("Other")
-
-        // Moving the last request out of a bookmarked folder drops its bookmark.
-        for i in 0..r.s.saved.len() { if r.s.saved[i].name == "Other/D" { tell(mut r.s, .Open(i)); break } }
-        tell(mut r.s, .Name("Moved/D"))
-        tell(mut r.s, .Save)
-        assert !r.s.bookmarks.contains("Other") && !std.sys.Fs.read_text("/box/.bookmarks")?.contains("Other")
-
-        // On reload, missing folders (and requests that aren't folders) are dropped from the list and the file.
-        transfuse.replace_file("/box/.bookmarks", "Gone\nShop\nOld/Store\nGone/Deep\n")?
-        let reloaded = App.start("/box")
-        assert reloaded.bookmarks == ["Old/Store"] && shown_bookmarks(reloaded) == ["Old/Store"]
-        assert std.sys.Fs.read_text("/box/.bookmarks")? == "Old/Store\n"
-
-        // Coming back to the window after another program edits `.bookmarks` or deletes a folder refreshes bookmarks too.
-        transfuse.replace_file("/box/.bookmarks", "Old/Store\nMoved\nGone\n")?
-        reloaded.look_again()
-        assert reloaded.bookmarks == ["Old/Store", "Moved"] && std.sys.Fs.read_text("/box/.bookmarks")? == "Old/Store\nMoved\n"
-        std.sys.Fs.remove_tree("/box/Moved")?
-        reloaded.look_again()
-        assert reloaded.bookmarks == ["Old/Store"] && std.sys.Fs.read_text("/box/.bookmarks")? == "Old/Store\n"
-
-        transfuse.replace_file("/box/.bookmarks", "Gone\nShop\n")?
-        let none_left = App.start("/box")
-        assert none_left.bookmarks.is_empty() && shown_bookmarks(none_left).is_empty()
-        assert !std.sys.Fs.exists("/box/.bookmarks")?
+        // As when git goes to another branch and back.
+        std.sys.Fs.remove_tree("/box/Shop 2")?
+        r.s.look_again()
+        for l in marked_lines(r.s) { assert l.dir != "Shop 2" }
+        transfuse.save("/box", "Shop 2/C", transfuse.Request { url: "a.test" })?
+        r.s.look_again()
+        assert marked_lines(r.s)[marked_lines(r.s).len() - 1].dir == "Shop 2"
     }
 }

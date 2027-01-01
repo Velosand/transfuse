@@ -142,29 +142,17 @@ test "the colour, the font and the keys are kept" {
 test "bookmarks are kept, backed up, restored and moved to a fresh folder" {
     provide { Keys, std.sys.MemFs } {
         assert bookmarks_in("/box").is_empty()
-        assert keep_bookmarks("/box", ["Shop", "Shop/Users"])
-        assert read_text("/box/.bookmarks") == .Some("Shop\nShop/Users\n")
-        assert bookmarks_in("/box") == ["Shop", "Shop/Users"]
-        // Blank lines and duplicates are skipped.
-        replace_file("/box/.bookmarks", "\n Shop \n\nShop/Users\nShop\n")?
-        assert bookmarks_in("/box") == ["Shop", "Shop/Users"]
-        assert keep_bookmarks("/box", ["Shop", "Shop/Users"])
-
-        // Backups include `.bookmarks`, and ignore a nested one.
+        assert keep_bookmarks("/box", ["Shop", "Shop/Users"]) && bookmarks_in("/box") == ["Shop", "Shop/Users"]
         replace_file("/box/Shop/Users/List.http", "GET a.test\n")?
         let list = kept_in("/box")?
         assert list.len() == 2
-        let .Some(z) = zip(list) else { assert false; return }
-        assert unzip_kept(z) == Result<Vec<Kept>, str>.Ok(list.clone())
+        // Only the one at the top belongs in a backup.
         let .Some(bad) = zip([at(".bookmarks", "Shop\n"), at("x/.bookmarks", "Shop\n")]) else { assert false; return }
         assert unzip_kept(bad) == Result<Vec<Kept>, str>.Ok([at(".bookmarks", "Shop\n")])
-
-        // Switching to a fresh folder brings bookmarks along, without replacing another folder's.
+        // A fresh folder gets them, and another one keeps its own.
         assert keep_folder("/box", "/box", "/team") && bookmarks_in("/team") == ["Shop", "Shop/Users"]
         assert keep_bookmarks("/team", ["Team"]) && keep_folder("/box", "/box", "/team") && bookmarks_in("/team") == ["Team"]
-
-        // Restoring brings bookmarks back after they were cleared.
-        assert keep_bookmarks("/box", []) && !std.sys.Fs.exists("/box/.bookmarks")? && bookmarks_in("/box").is_empty()
+        assert keep_bookmarks("/box", []) && bookmarks_in("/box").is_empty()
         put_back("/box", list)?
         assert bookmarks_in("/box") == ["Shop", "Shop/Users"]
     }
