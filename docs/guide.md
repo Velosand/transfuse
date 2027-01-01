@@ -835,13 +835,13 @@ It is kept in the file `.sign-in` in that folder, as plain text. Don't share tha
 
 ## Size and memory
 
-Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.33.0 and the memory is from 0.1.0, from 29 December 2026 to 1 January 2027.
+Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes are from Transfuse 0.34.0 and the memory is from 0.1.0, from 29 December 2026 to 1 January 2027.
 
 | | Transfuse | Postman |
 |---|---|---|
-| **Mac**, installed | 2.33 MB | 502 MB |
+| **Mac**, installed | 2.37 MB | 502 MB |
 | **Mac**, memory when idle | 59 MB | about 400 MB |
-| **Windows**, installed | 3.9 MB | 583 MB |
+| **Windows**, installed | 4.0 MB | 583 MB |
 | **Windows**, memory when idle | 82 MB | 361 MB |
 | **Linux**, installed | 6.5 MB | 580 MB |
 | **Linux**, memory when idle | 162 MB | 556 MB |
@@ -849,7 +849,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 - Postman was on its first screen, before any request. It also does far more than Transfuse, and that is part of the difference.
 - Most of Transfuse's memory is the window's own pixels, so a larger window uses more.
 - The Mac is a real one with a Retina screen. Windows and Linux ran on GitHub's machines, which have no graphics card and draw in software. Both apps use more memory that way.
-- The app for Intel Macs is 2.95 MB.
+- The app for Intel Macs is 3.03 MB.
 - The program that runs scripts is 0.07 MB of it on a Mac, 0.8 MB on Windows and 0.7 MB on Linux. It only starts when a request has a script.
 - On Linux, 2.9 MB of the app is `wgpu-native`, the graphics library that Blood's windows need there.
 - Memory is the "Footprint" on the Mac, the private working set on Windows and the proportional set size on Linux.
