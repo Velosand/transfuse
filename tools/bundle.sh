@@ -42,7 +42,7 @@ cat > "$app/Contents/Info.plist" <<'P'
   <key>CFBundleExecutable</key><string>transfuse</string>
   <key>CFBundleIconFile</key><string>transfuse</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.30.1</string>
+  <key>CFBundleShortVersionString</key><string>0.31.0</string>
   <key>LSMinimumSystemVersion</key><string>15.0</string>
   <key>NSHighResolutionCapable</key><true/>
 </dict></plist>
