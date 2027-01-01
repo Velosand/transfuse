@@ -7,6 +7,8 @@ pub const INSECURE: str = "# @insecure"
 pub const STAY: str = "# @no-redirect"
 /// Doesn't use the sign-in of its folder.
 pub const NO_SIGN_IN: str = "# @no-sign-in"
+/// Passwords and tokens that are typed here may stay. A file with values can have this line too.
+pub const TYPED_OK: str = "# @secrets-ok"
 
 pub fn has_note(headers: str, note: str) -> bool {
     for line in headers.lines() { if line.trim() == note { return true } }

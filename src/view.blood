@@ -268,8 +268,10 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                         tab(p, mut v, "vars", "Variables", .Vars, ask, room)
                         tab(p, mut v, "checks", "Checks", .Checks, ask, room)
                     }
-                    let tall = tall - seek_bar(s, mut v, .Body, half)
+                    let say = private_say(s, ask)
+                    let tall = tall - seek_bar(s, mut v, .Body, half) - if say.is_empty() { 0.0 } else { PRIVATE_H }
                     if ask is .Vars { values(s, mut v, half, tall) } else if ask is .Checks { checks(s, mut v, half, tall) } else if ask is .Auth { auth(s, mut v, half, tall) } else if ask is .Query { table(s, mut v, .Query, half, tall) } else if ask is .Body { body(s, mut v, half, tall) } else { pane(p, mut v, "code", s.code(ask), ask, half, tall, s.mono(), s.hint) }
+                    if !say.is_empty() { private_bar(s, mut v, ask, say) }
                 }
                 grip(s, mut v, "edge", .Ask, p.edge)
                 let near = if main_w - half - 1.0 < 290.0 { 3.0 } else if main_w - half - 1.0 < TIGHT { 6.0 } else { 10.0 }
@@ -302,6 +304,28 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
                 }
             }
         }
+    }
+}
+
+/// The height of the line under a request about typed passwords and tokens.
+priv const PRIVATE_H: f32 = 36.0
+
+/// What that line says, or nothing.
+priv fn private_say(s: App, ask: Which) -> str {
+    if s.tucked { return "Moved to the private values, under Variables." }
+    if if ask is .Vars { s.typed_vars } else { s.typed } { return "Typed password or token" }
+    if ask is .Vars && !s.blank.is_empty() { "No value: ${std.text.join(s.blank, ", ")}" } else { "" }
+}
+
+priv fn private_bar(s: App, mut v: ui.View<Msg>, ask: Which, say: str) {
+    let p = s.paint()
+    let typed = !s.tucked && if ask is .Vars { s.typed_vars } else { s.typed }
+    v.row("private", ui.Box { h: .Fixed(PRIVATE_H), gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets { left: 14.0, top: 0.0, right: 10.0, bottom: 0.0 } }) }) { mut v =>
+        v.text_box("say", say, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(if s.tucked { p.green } else { p.amber })), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        if typed {
+            ui.kit.button(mut v, "keep", "Keep it private", ui.kit.ButtonStyle { size: .Sm }, p.kit, .KeepPrivate)
+            ui.kit.button(mut v, "skip", "Ignore", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .LetTyped)
+        } else if !s.tucked { ui.kit.button(mut v, "fill", "Fill it in privately", ui.kit.ButtonStyle { size: .Sm }, p.kit, .FillPrivate) }
     }
 }
 
