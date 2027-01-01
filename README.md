@@ -1,6 +1,6 @@
 # Transfuse
 
-A 2.28 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
+A 2.33 MB API client for Mac, Windows and Linux. It imports your Postman and Bruno collections and OpenAPI files, and needs no account. Written in [Blood](https://blood-lang.org).
 
 [Website](https://transfuseapp.com) · [Docs](https://transfuseapp.com/docs/) · [Changelog](CHANGELOG.md)
 
@@ -17,7 +17,7 @@ A 2.28 MB API client for Mac, Windows and Linux. It imports your Postman and Bru
 
 | | **Transfuse** | Postman | Bruno | Yaak |
 |---|:---:|:---:|:---:|:---:|
-| App size | **2.28 MB** | 502 MB | 566 MB | 207 MB |
+| App size | **2.33 MB** | 502 MB | 566 MB | 207 MB |
 | Memory when idle | **59 MB** | about 400 MB | about 450 MB | about 250 MB |
 | Price | **Free forever** | Free for one person | Free, paid plans | Paid at work |
 | Open source | ✅ | ❌ | ✅ | ✅ |
@@ -50,7 +50,7 @@ Run it again to update. Or get the app from [the website](https://transfuseapp.c
 - **Windows (beta):** Windows 10 or 11, x64.
 - **Linux (beta):** x64, on Ubuntu 24.04, Debian 13 or newer, or another system with glibc 2.38 or newer.
 
-The app isn't signed, so your Mac or Windows stops a downloaded copy the first time. The commands above normally skip this. On a Mac, try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.
+The Mac app is signed, and Apple has checked it for malware. The Windows app isn't signed, so Windows stops a downloaded copy the first time. The PowerShell command normally skips this. Otherwise, choose More info, then Run anyway.
 
 ## What it does
 
