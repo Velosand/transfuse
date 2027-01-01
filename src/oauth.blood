@@ -376,6 +376,11 @@ fn open_page(url: str) -> bool needs { std.sys.Process } {
         .Windows => ["C:\\Windows\\System32\\rundll32.exe", "url.dll,FileProtocolHandler", url.clone()]
         _ => ["xdg-open", url.clone()]
     }
+    start_apart(words)
+}
+
+/// Starts a program that goes on when the app is closed. Says whether that worked.
+fn start_apart(words: Vec<str>) -> bool needs { std.sys.Process } {
     let child: Option<std.sys.IoChild> = try std.sys.spawn_io(std.sys.argv_command(words), std.sys.SpawnOptions {
         stdin: .Null, stdout: .Null, stderr: .Null, own_group: true, detached: true, reset_sigpipe: true
     })

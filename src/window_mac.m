@@ -3,6 +3,7 @@
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 #import <objc/runtime.h>
 #import <compression.h>
+#import <sys/sysctl.h>
 
 static bool asked, doubled;
 static unsigned clicks;
@@ -188,6 +189,11 @@ int transfuse_window_path(unsigned char *out, size_t n) {
     if (!length || length > n) return 0;
     memcpy(out, path.UTF8String, length);
     return (int)length;
+}
+bool transfuse_window_intel(void) {
+    int arm = 0;
+    size_t size = sizeof arm;
+    return sysctlbyname("hw.optional.arm64", &arm, &size, NULL, 0) || !arm;
 }
 int transfuse_window_pipe(const unsigned char *host, size_t n, unsigned port) { return 1; }
 int transfuse_keys_load(const unsigned char *path, size_t n, const unsigned char *pass, size_t pass_n, unsigned char *print, size_t print_n) { return 4; }

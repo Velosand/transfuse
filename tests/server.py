@@ -22,6 +22,19 @@ def md5(text):
     return hashlib.md5(text.encode()).hexdigest()
 
 
+# The signed lists of two versions, as release.yml makes them, but with the key that only src/update_tests.blood has. 97.0.0 has the list of 99.0.0.
+def signed(version, sign):
+    names = ["transfuse-linux-x86_64.AppImage", "transfuse-mac-arm64.zip", "transfuse-mac-x86_64.zip", "transfuse-windows-x86_64-setup.exe"]
+    return (f"transfuse {version}\n" + "".join(f"{hashlib.sha256(b'MZ setup').hexdigest()}  {n}\n" for n in names) + f"signature {sign}\n").encode()
+
+
+LISTS = {f"/files/v{at}/transfuse-update.txt": signed(version, sign) for at, version, sign in [
+    ("99.0.0", "99.0.0", "OaG3SiiJ0zvbytUQDoqfKGYkfrQz8E+21cWbVqmnyXuYOyNbOeaEX0eCZYbuSGa1HPe2Ge6abBI6HOYoRo3jCQ=="),
+    ("98.0.0", "98.0.0", "2+kzfjG3bSP+gyBrUXf9OWagzZ85zAlj8ekTzTmBiMoXTX1ZNiaDtKS4vgji5McZaltvkjMXvgXWtwqK+2BHAA=="),
+    ("97.0.0", "99.0.0", "OaG3SiiJ0zvbytUQDoqfKGYkfrQz8E+21cWbVqmnyXuYOyNbOeaEX0eCZYbuSGa1HPe2Ge6abBI6HOYoRo3jCQ=="),
+]}
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
@@ -161,6 +174,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             out = json.dumps(seen[-20:]).encode()
         elif self.path.startswith("/latest"):
             out = {"/latest/same": b"0.0.1\n", "/latest/wrong": b"<html>Sign in</html>"}.get(self.path, b"99.0.0\n")
+        elif self.path in LISTS:
+            out = LISTS[self.path]
+        elif self.path.startswith("/files/v"):
+            out = b"MZ setup" if self.path.startswith("/files/v99.0.0/") else b"MZ other"
         elif self.path == "/users":
             out = b'{"users":[{"id":1,"name":"Ada Lovelace","langs":["\xe6\x97\xa5\xe6\x9c\xac\xe8\xaa\x9e","\xc3\xa9"],"admin":true},{"id":2,"name":"Alan Turing","admin":false}],"page":1,"next":null}'
         elif self.path == "/moved":

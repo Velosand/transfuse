@@ -1,0 +1,59 @@
+# An old app updates itself to the version in the artifact "release". A click on Update has to be enough, and the new app has to open.
+# release.yml and platforms.yml run this. The old apps come from tests/old-app.sh.
+name: Update
+on:
+  workflow_call:
+permissions:
+  contents: read
+
+jobs:
+  update:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: linux, machine: ubuntu-24.04, old: linux }
+          - { system: windows, machine: windows-2025, old: windows }
+          - { system: mac-arm64, machine: macos-15, old: mac }
+          - { system: mac-x86_64, machine: macos-15-intel, old: mac }
+    runs-on: ${{ matrix.machine }}
+    timeout-minutes: 12
+    steps:
+      - run: git config --global core.autocrlf false
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: old-${{ matrix.old }}
+          path: old
+      # What transfuseapp.com and GitHub answer.
+      - name: Put the release on a server
+        shell: bash
+        run: |
+          version=$(sed -n 's/^transfuse //p' release/transfuse-update.txt | head -1)
+          mkdir -p web pictures
+          mv release "web/v$version"
+          echo "$version" > web/latest
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - name: Update on Linux
+        if: matrix.old == 'linux'
+        run: |
+          printf 'Acquire::Retries "5";\nAcquire::http::Timeout "15";\n' | sudo tee /etc/apt/apt.conf.d/99retry
+          for i in 1 2 3; do sudo timeout 60 apt-get update -q && break; done
+          sudo NEEDRESTART_SUSPEND=1 timeout 300 apt-get install -yq --no-install-recommends --no-upgrade mesa-vulkan-drivers libvulkan1 libfontconfig1 \
+            libfreetype6 libharfbuzz0b libwayland-client0 libxcb-randr0 libxkbcommon0 libxkbcommon-x11-0 fuse3 xvfb xauth openbox xdotool imagemagick fonts-dejavu-core
+          xvfb-run -a -s '-screen 0 1280x800x24' bash tests/update-linux.sh old/transfuse-linux-x86_64.AppImage web "$VERSION" pictures
+      - name: Update on Windows
+        if: matrix.old == 'windows'
+        run: ./tests/update-windows.ps1 old/transfuse-windows-x86_64-setup.exe web $env:VERSION pictures
+      - name: Update on a Mac
+        if: matrix.old == 'mac'
+        run: bash tests/update-mac.sh "old/old-${{ matrix.system }}.zip" web "$VERSION" pictures
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: update-${{ matrix.system }}
+          path: pictures/*

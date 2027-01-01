@@ -1,0 +1,147 @@
+/// Installs a new version when the user clicks Update. Only files in the signed list of a release are taken.
+/// The release workflow signs that list, and only it has the key. See .github/workflows/release.yml.
+namespace transfuse
+
+pub const RELEASE_FILES: str = "https://github.com/s-kris/transfuse/releases/download"
+/// The list: `transfuse 0.33.0`, then a line `SHA-256  name` for each file, then `signature ` and the signature of all lines before it.
+pub const LIST: str = "transfuse-update.txt"
+/// The public half of the key. An app only takes updates that were signed with the other half.
+pub const UPDATE_KEY: str = "75fc677d0880f2616711b7a1c2567688b44644d18a801e0ab76f84ceeb2461ff"
+pub const INSTALL_COMMAND: str = "curl -fsSL https://transfuseapp.com/install.sh | sh"
+
+/// How this copy can be replaced: not at all, with the Windows installer, as a Mac app, as an AppImage,
+/// or with a command, because it needs the administrator.
+pub enum Way { Page, Setup, Bundle, AppImage, Command }
+
+/// The way, the app or the file to replace, and whether it is for a Mac with an Intel chip.
+pub struct Place { way: Way = .Page, at: str = "", intel: bool = false }
+
+/// Unpacks the new app beside the old one, so that putting it in place is only a change of names. If anything is wrong, the old one stays.
+priv const PLACE_MAC: str = r#"
+set -eu
+zip=$1 app=$2 version=$3
+stage=$(/usr/bin/mktemp -d "${app%/*}/.transfuse-XXXXXX")
+back() { [ -e "$app" ] || /bin/mv "$stage/old" "$app" || return; /bin/rm -rf "$stage"; }
+trap back EXIT
+/usr/bin/ditto -x -k "$zip" "$stage/new"
+new=$stage/new/Transfuse.app
+/usr/bin/codesign --verify --deep --strict -R='anchor apple generic and identifier "com.transfuseapp.transfuse" and certificate leaf[subject.OU] = "WEPKT69Q8L"' "$new"
+[ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw "$new/Contents/Info.plist")" = "$version" ]
+trap '' HUP INT TERM
+/bin/mv "$app" "$stage/old"
+/bin/mv "$new" "$app"
+/bin/rm -f "$zip"
+echo placed
+"#
+
+/// The same for an AppImage. The new one has to start once before it takes the place of the old one.
+priv const PLACE_APPIMAGE: str = r#"
+set -eu
+file=$1 app=$2
+new=$(mktemp "$app.XXXXXX")
+trap 'rm -f "$new"' EXIT
+cat "$file" > "$new"
+chmod 755 "$new"
+"$new" run --help > /dev/null
+mv -f "$new" "$app"
+rm -f "$file"
+echo placed
+"#
+
+/// Waits until the app with this number is closed, and then starts the new one.
+priv const REOPEN: str = r#"while kill -0 "$1" 2>/dev/null; do sleep .1; done; shift; exec "$@""#
+
+/// `appimage` and `appdir` are what an AppImage says about itself. They are also there in a program that was started from another AppImage.
+pub fn install_place(exe: str, appimage: str, appdir: str) -> Place needs { std.sys.Fs } {
+    match std.os.target() {
+        .Windows => if from_setup(exe) { Place { way: .Setup, at: exe.clone() } } else { Place {} }
+        .MacOs => bundle_of(exe)
+        _ => linux_place(exe, appimage, appdir)
+    }
+}
+
+/// An app that is opened from the disk image, or that macOS moved aside because it was never moved to Applications, can't be replaced.
+fn bundle_of(exe: str) -> Place {
+    let end = ".app/Contents/MacOS/transfuse"
+    if !exe.ends_with(end) || exe.starts_with("/Volumes/") || exe.contains("/AppTranslocation/") { return Place {} }
+    Place { way: .Bundle, at: exe[0..exe.len() - end.len() + 4].clone() }
+}
+
+fn linux_place(exe: str, appimage: str, appdir: str) -> Place {
+    if !appimage.is_empty() && !appdir.is_empty() && exe.starts_with("$appdir/") { return Place { way: .AppImage, at: appimage.clone() } }
+    if exe.starts_with("/usr/") { Place { way: .Command } } else { Place {} }
+}
+
+/// Whether the installer for one user put the app here. The .msi and the .zip have no such file beside the app.
+pub fn from_setup(exe: str) -> bool needs { std.sys.Fs } {
+    let dir: Option<str> = try std.path.parent_in(if exe.contains("\\") { .Windows } else { .Posix }, exe)
+    let .Some(dir) = dir else { return false }
+    let there: Option<bool> = try std.sys.Fs.exists(std.path.join(dir, "Uninstall.exe"))
+    there == .Some(true)
+}
+
+/// The file of a release that replaces this copy.
+pub fn update_file(to: Place) -> str {
+    match to.way { .Setup => "transfuse-windows-x86_64-setup.exe", .Bundle => if to.intel { "transfuse-mac-x86_64.zip" } else { "transfuse-mac-arm64.zip" }, .AppImage => "transfuse-linux-x86_64.AppImage", _ => "" }
+}
+
+/// The SHA-256 of a file, if the list is signed with the key and is about this version. An older list doesn't count, or someone could bring back an old version.
+pub fn listed_sum(list: Vec<u8>, key: str, version: str, file: str) -> Option<str> {
+    let text: Option<str> = try std.text.from_utf8(list)
+    let .Some(text) = text else { return .None }
+    let at: Option<u64> = try text.find("\nsignature ")
+    let .Some(at) = at else { return .None }
+    let said = text[0..at + 1].clone()
+    let sign: Option<Vec<u8>> = try std.enc.base64_decode_vec(std.bytes.of_str(text[at + 11..text.len()].trim()), .Standard)
+    let .Some(sign) = sign else { return .None }
+    let .Some(key) = update_key(key) else { return .None }
+    if sign.len() != 64 || !(std.crypto.ed25519_verify_bytes(key, std.bytes.of_str(said), sign) is .Valid) { return .None }
+    let first = true
+    for line in said.split("\n") {
+        if first { if line != "transfuse $version" { return .None }; first = false; continue }
+        if line.len() == 66 + file.len() && line.ends_with("  $file") { return .Some(line[0..64].clone()) }
+    }
+    .None
+}
+
+/// Whether a key has the right form, so that a typing mistake can't stop all updates.
+pub fn key_is_whole(hex: str) -> bool { update_key(hex) is .Some(_) }
+
+priv fn update_key(hex: str) -> Option<[u8; 32]> {
+    let bytes: Option<Vec<u8>> = try std.enc.hex_decode_vec(hex)
+    let .Some(bytes) = bytes else { return .None }
+    if bytes.len() != 32 { return .None }
+    let out: [u8; 32] = [0u8; 32]
+    for i in 0..32u64 { out[i] = bytes[i] }
+    .Some(out)
+}
+
+/// Keeps the new file in `dir` if it is the one in the list. Says where it is.
+pub fn keep_update(dir: str, file: str, bytes: Vec<u8>, sum: str) -> Option<str> needs { std.sys.Fs } {
+    if std.enc.hex_str(std.crypto.sha256(bytes)) != sum { return .None }
+    let made: Option<()> = try std.sys.Fs.make_dir_all(dir)
+    if made is .None { return .None }
+    let path = std.path.join(dir, file)
+    let kept: Option<()> = try std.sys.Fs.write(path, bytes.clone())
+    if kept is .Some(_) { .Some(path) } else { .None }
+}
+
+/// Starts the installer, which waits until the app is closed, and opens it again. See tools/setup.nsi.
+pub fn start_setup(path: str) -> bool needs { std.sys.Process } { start_apart([path.replace("/", "\\"), "/S", "/UPDATE"]) }
+
+/// Puts the new version in place of the old one, on a Mac or Linux. It prints `placed` if that worked.
+pub fn Picker.place(to: Place, file: str, version: str) -> Picker needs { std.sys.Process } fails { std.sys.IoError } {
+    let steps = if to.way is .Bundle { PLACE_MAC } else { PLACE_APPIMAGE }
+    let child = std.sys.spawn_io(std.sys.argv_command(["/bin/sh", "-c", steps, "transfuse", file.clone(), to.at.clone(), version.clone()]), std.sys.SpawnOptions {
+        stdin: .Null, stdout: .Capture, stderr: .Null, own_group: true, reset_sigpipe: true
+    })?
+    Picker { child: move child, out: std.bytes.Bytes.new() }
+}
+
+/// Opens the new version once this one is closed.
+pub fn reopen(to: Place) -> bool needs { std.sys.Process } {
+    let words: Vec<str> = ["/bin/sh", "-c", REOPEN, "transfuse", "${std.sys.Process.pid()}"]
+    if to.way is .Bundle { words.push("/usr/bin/open"); words.push("-n") }
+    words.push(to.at.clone())
+    start_apart(words)
+}

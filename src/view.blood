@@ -747,13 +747,13 @@ priv fn all_settings(s: App, mut v: ui.View<Msg>) {
         let about = match s.check {
             .Newest => ". You have the newest version."
             .Failed => ". Could not check for a new version. Try again later."
-            _ => if s.newer.is_empty() { "" } else { ". Transfuse ${s.newer} is out." }
+            _ => if s.newer.is_empty() { "" } else if s.getting is .Failed { ". Could not install ${s.newer}. Get it from the download page." } else if s.updates_itself() { ". Transfuse ${s.newer} is out. The app closes to install it, and opens again." } else if s.place.way is .Command { ". Transfuse ${s.newer} is out. Run the command in a terminal to install it." } else { ". Transfuse ${s.newer} is out." }
         }
         setting(s, mut v, "version", "Version", "Transfuse ${transfuse.VERSION}$about", ink, quiet) { mut v =>
             if s.newer.is_empty() {
                 ui.kit.button(mut v, "check", if s.check is .Asking { "Checking..." } else { "Check now" }, small, p.kit, .CheckNow)
             } else {
-                primary(p, mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .GetNew)
+                primary(p, mut v, "get", get_words(s), ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .GetNew)
             }
         }
         setting(s, mut v, "reset", if s.resetting { "Reset the settings?" } else { "Reset" }, "Puts the look, shortcuts, text, new requests, time limit and start back as they were at first. Requests, history, cookies, the proxy, certificates and the folder stay.", ink, quiet) { mut v =>
@@ -983,7 +983,16 @@ priv fn updates(s: App, mut v: ui.View<Msg>) {
         }
         return
     }
-    if !s.newer.is_empty() { primary(p, mut v, "get", "Get ${s.newer}", ui.kit.ButtonStyle { kind: .Primary, size: .Sm, fill: true }, .GetNew) }
+    if !s.newer.is_empty() {
+        if s.commanded { v.text("command", "Paste it in a terminal to install ${s.newer}.", quiet) }
+        if s.getting is .Failed { v.text("failed", "Could not install ${s.newer}. Get it from the download page.", quiet) }
+        primary(p, mut v, "get", get_words(s), ui.kit.ButtonStyle { kind: .Primary, size: .Sm, fill: true }, .GetNew)
+    }
+}
+
+/// What the button for the new version says. It opens the download page, installs the version, or copies the command for that.
+priv fn get_words(s: App) -> str {
+    if s.is_getting() { "Updating..." } else if s.updates_itself() { "Update to ${s.newer}" } else if s.place.way is .Command { if s.commanded { "Copied" } else { "Copy the command for ${s.newer}" } } else { "Get ${s.newer}" }
 }
 
 /// One line of the list: a folder, or the request `saved[at]`.
