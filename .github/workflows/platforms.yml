@@ -386,7 +386,7 @@ jobs:
           path: all
       - run: |
           mkdir files
-          cp all/linux/*.AppImage all/windows/*-setup.exe all/mac-arm/transfuse-mac-arm64.zip all/mac-intel-app/transfuse-mac-x86_64.zip files/
+          cp all/linux/*.AppImage all/windows/*-setup.exe all/windows/transfuse-windows-x86_64.zip all/mac-arm/transfuse-mac-arm64.zip all/mac-intel-app/transfuse-mac-x86_64.zip files/
           version=$(sed -n 's/^ *version: "\(.*\)"/\1/p' package.blood)
           { echo "transfuse $version"; (cd files && sha256sum -- *); } > list
           # This key is no secret. It is the number 7, 32 times.
