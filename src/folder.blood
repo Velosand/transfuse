@@ -1,4 +1,4 @@
-/// Where the requests are, which one was open last, and the headers that a new one starts with.
+/// Where the requests are, which one was open last, bookmarked folders, and the headers that a new one starts with.
 /// Each is a small file beside the saved requests.
 namespace transfuse
 
@@ -6,8 +6,9 @@ namespace transfuse
 priv const PLACE: str = ".folder"
 priv const LAST: str = ".last"
 priv const HEADERS: str = ".headers"
+priv const BOOKMARKS: str = ".bookmarks"
 /// What moves along to a folder that has none of its own. Secrets that a sign-in brings back stay.
-priv const ALONG: [str; 9] = [".theme", ".view", ".layout", ".updates", ".usage", ".headers", ".proxy", ".certificates", ".environment"]
+priv const ALONG: [str; 10] = [".theme", ".view", ".layout", ".updates", ".usage", ".headers", ".proxy", ".certificates", ".environment", ".bookmarks"]
 
 /// The folder with the requests, for the one in the user's home.
 pub fn folder_for(home: str) -> str needs { std.sys.Fs } {
@@ -58,4 +59,27 @@ pub fn plain_headers(text: str) -> str {
     let out: Vec<str> = []
     for line in text.lines() { if !line.trim().is_empty() && !line.trim().starts_with("#") { out.push(line.trim().clone()) } }
     std.text.join(out, "\n")
+}
+
+/// The bookmarked folders, one path a line.
+pub fn bookmarks_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    for line in (read_text(std.path.join(folder, BOOKMARKS)) ?? "").lines() {
+        let dir = line.trim().clone()
+        if !dir.is_empty() && !out.contains(dir) { out.push(dir) }
+    }
+    out
+}
+
+/// Says whether that worked. Without any, the file goes.
+pub fn keep_bookmarks(folder: str, list: Vec<str>) -> bool needs { std.sys.Fs } {
+    let path = std.path.join(folder, BOOKMARKS)
+    if list.is_empty() {
+        let _ = try std.sys.Fs.remove(path)
+        return !(std.sys.Fs.exists(path) catch { _ => true })
+    }
+    let out = ""
+    for dir in list { out.push("$dir\n") }
+    let done: Option<()> = try replace_file(path, out)
+    done is .Some(_)
 }

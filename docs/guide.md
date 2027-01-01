@@ -41,6 +41,7 @@ Return in the address always sends.
 
 Click the three dots beside a folder to change it:
 
+- **Bookmark:** pins the folder under Bookmarks at the top of the list, where you can open it without scrolling through everything else. Click Remove bookmark to take it away.
 - **Rename or move:** type another name and click Rename. A `/` puts it into another folder, such as `Shop/Orders`. Its variables, sign-in and requests move along.
 - **Sign-in:** choose one for all requests in the folder. See [One sign-in for a folder](#one-sign-in-for-a-folder).
 - **Delete folder:** click it twice. Everything in the folder goes, also files that aren't requests. [Undo](#duplicate-or-delete-a-request) brings it back until you close the app.
