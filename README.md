@@ -32,13 +32,25 @@ Sizes and memory are from a Mac. See [the full table](https://transfuseapp.com/c
 
 ## Download
 
-Get it from [the website](https://transfuseapp.com/download/), which also says how to install and remove it, or from [Releases](https://github.com/s-kris/transfuse/releases).
+On a Mac or Linux, run this in the Terminal:
+
+```sh
+curl -fsSL https://transfuseapp.com/install.sh | sh
+```
+
+On Windows, run this in PowerShell:
+
+```powershell
+irm https://transfuseapp.com/install.ps1 | iex
+```
+
+Run it again to update. Or get the app from [the website](https://transfuseapp.com/download/), which also says how to install and remove it, or from [Releases](https://github.com/s-kris/transfuse/releases).
 
 - **Mac:** Apple silicon, macOS 15 or later.
 - **Windows (beta):** Windows 10 or 11, x64.
 - **Linux (beta):** x64, on Ubuntu 24.04, Debian 13 or newer, or another system with glibc 2.38 or newer.
 
-The app isn't signed, so your Mac or Windows stops it the first time. On a Mac, try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.
+The app isn't signed, so your Mac or Windows stops a downloaded copy the first time. The commands above normally skip this. On a Mac, try to open it once, then go to System Settings, Privacy & Security, and choose Open Anyway. On Windows, choose More info, then Run anyway.
 
 ## What it does
 
