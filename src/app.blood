@@ -105,6 +105,9 @@ pub enum Msg {
     Rule { i: u64, rule: Option<transfuse.Rule> }
     /// Moves the passwords and tokens that were typed here to a private file, or lets them stay.
     KeepPrivate
+    /// Which version of a file to keep when another program changed it too.
+    KeepMine
+    TakeFile
     LetTyped
     /// Shows the private file for the values on show.
     FillPrivate
@@ -347,6 +350,11 @@ pub struct App {
     vars: transfuse.Code = transfuse.Code { lang: "vars" }
     env_name: str = ""
     vars_dirty: bool = false
+    /// The file with these values as it was when the app last read or wrote it.
+    vars_was: str = ""
+    /// Another program changed the file of the open request, or of the values on show, and something was typed here too.
+    clash: bool = false
+    clash_vars: bool = false
     sure_env: bool = false
     name: str = ""
     method: u64 = 0
@@ -697,7 +705,8 @@ fn App.clear_reply(mut s: App) {
     s.sent = transfuse.Code { lang: "headers", editable: false }
 }
 
-priv fn App.show(mut s: App, r: transfuse.Request) {
+/// Shows a request, and leaves everything else as it is.
+priv fn App.fill(mut s: App, r: transfuse.Request) {
     s.method = 0
     for i in 0..transfuse.METHODS.len() { if transfuse.METHODS[i] == r.method { s.method = i } }
     s.url = r.url.clone()
@@ -707,6 +716,12 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.show_example(r.example)
     s.before = transfuse.Code.of(r.before, "js", true)
     s.after = transfuse.Code.of(r.after, "js", true)
+    s.dirty = false
+    s.clash = false
+}
+
+priv fn App.show(mut s: App, r: transfuse.Request) {
+    s.fill(r)
     s.ask = if r.body.is_empty() { .Headers } else { .Body }
     s.clear_reply()
     s.look = .None
@@ -717,7 +732,6 @@ priv fn App.show(mut s: App, r: transfuse.Request) {
     s.kept_type = ""
     if s.wants is .Some(.Row(_)) || s.wants is .Some(.Body) { s.wants = .None }
     s.sure = false
-    s.dirty = false
 }
 
 /// Notes that something was typed. A saved request is written shortly after.
@@ -744,7 +758,14 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
     if !s.store_vars() { return false }
     if !s.dirty || s.url.trim().is_empty() { return true }
     let r = s.request()
-    let old = if s.open is .Some(i) { s.saved[i].name.clone() } else { "" }
+    let old = s.open_name()
+    s.clash = false
+    if s.open is .Some(i) && transfuse.changed_to(s.folder, old, s.saved[i].request) is .Some(now) && !now.same(r) {
+        // The user decides, unless only the name was changed here.
+        if !r.same(s.saved[i].request) { s.clash = true; return false }
+        s.newer_file(i, now)
+        r = now
+    }
     // `Shop/Users/List` is a request in a folder in a folder.
     let (dir, leaf) = transfuse.split_name(if s.name.trim().is_empty() { old } else { s.name })
     dir = transfuse.clean_folder(dir)
@@ -752,7 +773,7 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
     if leaf.is_empty() { leaf = if old.is_empty() { r.title() } else { transfuse.split_name(old).1.clone() } }
     if leaf.is_empty() { leaf = "Request" }
     let want = transfuse.join_name(dir, leaf)
-    let name = transfuse.free_name(s.saved, want, s.open)
+    let name = s.free(want, s.open)
     s.trust_own(old, name, r)
     if (try transfuse.save(s.folder, name, r)) is .Err(_) {
         s.trouble = "Could not save to ${s.folder}"
@@ -773,6 +794,87 @@ priv fn App.store(mut s: App) -> bool needs { std.sys.Fs } {
     for i in 0..s.saved.len() { if s.saved[i].name == name { s.open = .Some(i) } }
     s.show_vars()
     true
+}
+
+/// `want`, or with a number if a request has that name. It can be one that the list doesn't have yet.
+priv fn App.free(s: App, want: str, own: Option<u64>) -> str needs { std.sys.Fs } {
+    let old = if own is .Some(i) { s.saved[i].name.clone() } else { "" }
+    let name = transfuse.free_name(s.saved, want, own)
+    let n: u64 = 2
+    while !transfuse.same_name(old, name) && (std.sys.Fs.exists(transfuse.path_of(s.folder, name)) catch { _ => false }) {
+        name = transfuse.free_name(s.saved, "$want $n", own)
+        n += 1
+    }
+    name
+}
+
+/// Takes over what another program wrote into the file of the open request. The reply on show belongs to the one before.
+priv fn App.newer_file(mut s: App, i: u64, now: transfuse.Request) {
+    s.saved[i].request = now.clone()
+    s.fill(now)
+    s.revision += 1
+}
+
+/// Reads the folder again, because another program can have changed it. What was typed here stays.
+pub fn App.look_again(mut s: App) needs { std.sys.Fs } {
+    let list: Option<Vec<transfuse.Saved>> = try transfuse.load(s.folder)
+    let .Some(list) = move list else { return }
+    let was: Option<transfuse.Saved> = if s.open is .Some(i) { .Some(s.saved[i].clone()) } else { .None }
+    s.saved = move list
+    // Without its file, what is open stays on show like a new request.
+    s.open = .None
+    if was is .Some(was) { for k in 0..s.saved.len() {
+        if s.saved[k].name != was.name { continue }
+        s.open = .Some(k)
+        let now = s.saved[k].request.clone()
+        if now.same(was.request) { break }
+        if !s.dirty || s.request().same(was.request) && s.name == was.name { s.newer_file(k, now); break }
+        // `store` compares the file with this.
+        s.saved[k].request = was.request.clone()
+        s.clash = !now.same(s.request())
+        break
+    } }
+    s.envs = transfuse.envs_in(s.folder)
+    if !s.vars_dirty {
+        if !s.env.is_empty() && !s.envs.contains(s.env) { s.env = ""; s.revision += 1 }
+        if s.vars_file() != s.vars_was { s.read_vars(s.vars_at.clone()); s.revision += 1 }
+    } else { s.clash_vars = s.vars_clash() }
+    s.show_vars()
+}
+
+priv fn App.vars_file(s: App) -> str needs { std.sys.Fs } { transfuse.read_text(std.path.join(s.folder, s.vars_at)) ?? "" }
+
+/// Whether another program changed the values on show to something else than what is typed here. A file that is gone isn't a change.
+priv fn App.vars_clash(s: App) -> bool needs { std.sys.Fs } {
+    let now = s.vars_file()
+    !now.is_empty() && now != s.vars_was && now.replace("\r\n", "\n") != s.vars.text
+}
+
+/// Keeps what was typed here, or what another program wrote.
+priv fn App.settle_clash(mut s: App, mine: bool) needs { std.sys.Fs } {
+    s.trouble = ""
+    if s.clash && s.open is .Some(i) {
+        let now = transfuse.changed_to(s.folder, s.saved[i].name, s.saved[i].request) ?? s.saved[i].request.clone()
+        if mine { s.saved[i].request = now; let _ = s.store(); return }
+        s.name = s.saved[i].name.clone()
+        s.newer_file(i, now)
+        s.show_vars()
+    } else if s.clash_vars {
+        if mine { s.vars_was = s.vars_file(); let _ = s.store(); return }
+        s.read_vars(s.vars_at.clone())
+        s.revision += 1
+    }
+}
+
+/// Saves everything before the app closes. It can't ask any more, so what was typed gets a file beside the one of another program.
+priv fn App.store_last(mut s: App) needs { std.sys.Fs } {
+    if s.store() { return }
+    if s.clash_vars {
+        if (try transfuse.replace_file(std.path.join(s.folder, "${s.vars_at}.mine"), s.vars.text)) is .Err(_) { return }
+        s.vars_dirty = false
+        if s.store() { return }
+    }
+    if s.clash { let _ = try transfuse.save(s.folder, s.free("${s.open_name()} copy", .None), s.request()) }
 }
 
 /// Whoever types the first script of a collection wants it to run. One that came from elsewhere stays off.
@@ -878,6 +980,8 @@ priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
     for (open, _) in s.open_scopes() { if transfuse.private_for(open) == path { for name in transfuse.blank_secrets(s.folder, open) { if !"\n$text".contains("\n$name=") { text.push(if text.is_empty() || text.ends_with("\n") { "$name=\n" } else { "\n$name=\n" }) } } } }
     s.vars = transfuse.Code.of(text, "vars", true)
     s.vars_at = path.clone()
+    s.vars_was = s.vars_file()
+    s.clash_vars = false
     s.tucked = false
     s.find_private()
     s.env_name = s.env.clone()
@@ -888,6 +992,8 @@ priv fn App.read_vars(mut s: App, path: str) needs { std.sys.Fs } {
 /// Writes the values that the Variables tab shows, and gives the environment its new name.
 priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
     if !s.vars_dirty { return true }
+    s.clash_vars = s.vars_clash()
+    if s.clash_vars { return false }
     let path = std.path.join(s.folder, s.vars_at)
     let empty = s.vars.text.trim().is_empty() && !s.on_env()
     let done: Option<()> = if empty { let _ = try std.sys.Fs.remove(path); .Some(()) } else if transfuse.is_private(path) { if transfuse.keep_ignored(s.folder) && transfuse.keep_private(path, s.vars.text) { .Some(()) } else { .None } } else { try transfuse.replace_file(path, s.vars.text) }
@@ -897,6 +1003,7 @@ priv fn App.store_vars(mut s: App) -> bool needs { std.sys.Fs } {
     }
     s.trouble = ""
     s.vars_dirty = false
+    s.vars_was = s.vars_file()
     s.find_private()
     if !s.on_env() || transfuse.file_name(s.env_name).is_empty() { return true }
     let name = transfuse.free_env(s.envs, s.env_name, s.env)
@@ -1077,7 +1184,10 @@ pub fn App.picked(mut s: App, path: str) needs { std.sys.Fs } {
 
 /// Saves what is open before something else takes its place. Says whether that worked.
 priv fn App.leave(mut s: App) -> bool needs { std.sys.Fs } {
-    if !s.store() { return false }
+    if !s.store() {
+        if s.clash || s.clash_vars { s.trouble = "Choose which version to keep first" }
+        return false
+    }
     // A run goes on while the user looks at a request.
     if !s.run.on { s.stop() }
     s.shelve()
@@ -1682,7 +1792,9 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         }
         .Import => s.choosing = .Some(.Import)
         .PasteCurl => s.curling = true
-        .Quit => { let _ = s.store(); cmds.quit() }
+        .KeepMine => s.settle_clash(true)
+        .TakeFile => s.settle_clash(false)
+        .Quit => { s.store_last(); cmds.quit() }
     }
 }
 
@@ -1785,7 +1897,7 @@ fn App.read_again(mut s: App, name: str) needs { std.sys.Fs } {
 priv fn App.duplicate(mut s: App, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     if !s.leave() { return }
     let .Some(i) = s.open else { return }
-    let name = transfuse.free_name(s.saved, "${s.saved[i].name} copy", .None)
+    let name = s.free("${s.saved[i].name} copy", .None)
     let r = s.saved[i].request.clone()
     if (try transfuse.save(s.folder, name, r)) is .Err(_) { s.trouble = "Could not save to ${s.folder}"; return }
     s.saved.push(transfuse.Saved { name: name.clone(), request: move r })
@@ -1851,7 +1963,7 @@ priv fn App.delete_folder(mut s: App, dir: str) needs { std.sys.Fs } {
 priv fn App.undo(mut s: App) needs { std.sys.Fs } {
     let .Some((name, is_dir)) = s.gone else { return }
     if !s.leave() { return }
-    let to = if is_dir { name.clone() } else { transfuse.free_name(s.saved, name, .None) }
+    let to = if is_dir { name.clone() } else { s.free(name, .None) }
     if is_dir && (std.sys.Fs.exists(std.path.join(s.folder, to)) catch { _ => true }) { s.trouble = "There is a new folder named $to"; return }
     let end = if is_dir { "" } else { ".http" }
     if (try transfuse.bring_back(s.folder, "$name$end", "$to$end")) is .Err(_) { s.trouble = "Could not bring $name back"; return }
@@ -3056,6 +3168,7 @@ pub fn main() -> u8 {
         defer if move picker is .Some(p) { transfuse.Picker.drop(move p) }
         let theme: Option<transfuse.Picker> = .None
         defer if move theme is .Some(p) { transfuse.Picker.drop(move p) }
+        let away = false
         let front = false
         let _ = see_system(mut s, true, mut front, mut theme)
         let (open_w, open_h) = (s.layout.w, s.layout.h)
@@ -3121,6 +3234,7 @@ pub fn main() -> u8 {
             if MacWindow.doubled(mut x, mut y, mut w) && on_bar(s, x / s.zoom(), y / s.zoom(), w / s.zoom()) { MacWindow.zoom() }
             let info = r.window(ui.app.MAIN) ?? ui.WindowInfo {}
             if see_system(mut s, info.focused, mut front, mut theme) { r.invalidate(ui.app.MAIN) }
+            if !info.focused { away = true } else if away { away = false; s.look_again(); r.invalidate(ui.app.MAIN) }
             if s.show_folder { s.show_folder = false; let _ = transfuse.open_page(s.folder) }
             if choose(mut s, mut picker) { r.invalidate(ui.app.MAIN) }
             if perform(mut s, mut acts) { r.invalidate(ui.app.MAIN) }

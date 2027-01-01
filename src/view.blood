@@ -312,11 +312,13 @@ priv fn window(s: App, mut v: ui.View<Msg>) {
     }
 }
 
-/// The height of the line under a request about typed passwords and tokens.
+/// The height of the line under a request about typed passwords and tokens, and about a file that another program changed.
 priv const PRIVATE_H: f32 = 36.0
 
 /// What that line says, or nothing.
 priv fn private_say(s: App, ask: Which) -> str {
+    if s.clash { return "Changed in another program" }
+    if s.clash_vars { return "Variables changed in another program" }
     if s.tucked { return "Moved to the private values, under Variables." }
     if if ask is .Vars { s.typed_vars } else { s.typed } { return "Typed password or token" }
     if ask is .Vars && !s.blank.is_empty() { "No value: ${std.text.join(s.blank, ", ")}" } else { "" }
@@ -324,10 +326,14 @@ priv fn private_say(s: App, ask: Which) -> str {
 
 priv fn private_bar(s: App, mut v: ui.View<Msg>, ask: Which, say: str) {
     let p = s.paint()
+    let clash = s.clash || s.clash_vars
     let typed = !s.tucked && if ask is .Vars { s.typed_vars } else { s.typed }
     v.row("private", ui.Box { h: .Fixed(PRIVATE_H), gap: 6.0, align: .Center, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets { left: 14.0, top: 0.0, right: 10.0, bottom: 0.0 } }) }) { mut v =>
-        v.text_box("say", say, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(if s.tucked { p.green } else { p.amber })), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
-        if typed {
+        v.text_box("say", say, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(if s.tucked && !clash { p.green } else { p.amber })), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
+        if clash {
+            ui.kit.button(mut v, "mine", "Keep mine", ui.kit.ButtonStyle { size: .Sm }, p.kit, .KeepMine)
+            ui.kit.button(mut v, "file", "Use the new one", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .TakeFile)
+        } else if typed {
             ui.kit.button(mut v, "keep", "Keep it private", ui.kit.ButtonStyle { size: .Sm }, p.kit, .KeepPrivate)
             ui.kit.button(mut v, "skip", "Ignore", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .LetTyped)
         } else if !s.tucked { ui.kit.button(mut v, "fill", "Fill it in privately", ui.kit.ButtonStyle { size: .Sm }, p.kit, .FillPrivate) }

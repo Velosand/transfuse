@@ -482,3 +482,137 @@ test "a missing value says which request fills it in" {
         assert s.result is .Some(r) && r.error == "{{token}} has no value. It comes from the reply of B/in, so send that request first."
     }
 }
+
+fn write_file(path: str, text: str) needs { std.sys.Fs } { let _: Option<()> = try std.sys.Fs.write(path, std.bytes.of_str(text)) }
+fn read_file(path: str) -> str needs { std.sys.Fs } { transfuse.read_text(path) ?? "" }
+
+test "a request that another program changed isn't overwritten" {
+    provide { std.sys.MemFs } {
+        let was = "GET http://localhost:8080/students\n\n"
+        let new = "GET http://localhost:8080/api/students\nAccept: application/json\n\n"
+        let path = "/box/Students/List.http"
+        transfuse.save("/box", "Students/List", transfuse.Request { url: "http://localhost:8080/students" })?
+        transfuse.save("/box", "Other", transfuse.Request { url: "b.test" })?
+        let s = App.start("/box")
+        tell(mut s, .Open(1))
+        assert s.name == "Students/List" && read_file(path) == was
+        write_file(path, new)
+        // Nothing was typed here, so the new one shows when the user comes back.
+        s.look_again()
+        assert s.url == "http://localhost:8080/api/students" && s.headers.text == "Accept: application/json" && !s.clash && !s.dirty
+        // Typing in the new one saves as always.
+        tell(mut s, .Url("a.test"))
+        tell(mut s, .Autosave)
+        assert !s.clash && read_file(path) == "GET a.test\nAccept: application/json\n\n"
+        // This time, something is typed before the app can know.
+        write_file(path, new)
+        tell(mut s, .Url("mine.test"))
+        tell(mut s, .Autosave)
+        assert s.clash && s.dirty && read_file(path) == new && s.url == "mine.test"
+        // It can't be left behind like this.
+        tell(mut s, .Open(0))
+        assert s.name == "Students/List" && s.url == "mine.test" && !s.trouble.is_empty()
+        s.look_again()
+        assert s.clash && s.url == "mine.test" && read_file(path) == new
+        let other = s.clone()
+        tell(mut s, .KeepMine)
+        assert !s.clash && !s.dirty && s.trouble == "" && read_file(path) == "GET mine.test\nAccept: application/json\n\n"
+        tell(mut s, .Url("mine.test/2"))
+        tell(mut s, .Autosave)
+        assert read_file(path) == "GET mine.test/2\nAccept: application/json\n\n"
+        write_file(path, new)
+        tell(mut other, .TakeFile)
+        assert !other.clash && !other.dirty && other.url == "http://localhost:8080/api/students" && read_file(path) == new
+        tell(mut other, .Open(0))
+        assert other.name == "Other" && read_file(path) == new
+    }
+}
+
+test "only a real difference asks" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "a", transfuse.Request { url: "a.test", headers: "A: b\n\n" })?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        // Windows line ends say the same.
+        write_file("/box/a.http", "GET a.test\r\nA: b\r\n\r\n")
+        tell(mut s, .Url("a.test/1"))
+        tell(mut s, .Autosave)
+        assert !s.clash && read_file("/box/a.http") == "GET a.test/1\nA: b\n\n"
+        // Both made the same change.
+        write_file("/box/a.http", "GET a.test/2\nA: b\n\n")
+        tell(mut s, .Url("a.test/2"))
+        tell(mut s, .Autosave)
+        assert !s.clash && !s.dirty
+        // A new name alone takes what the other program wrote along.
+        write_file("/box/a.http", "GET a.test/3\n\nhi")
+        tell(mut s, .Name("b"))
+        tell(mut s, .Autosave)
+        assert !s.clash && read_file("/box/b.http") == "GET a.test/3\n\nhi" && !std.sys.Fs.exists("/box/a.http")? && s.body.text == "hi"
+    }
+}
+
+test "the list follows the folder, and a new request doesn't take the file of another" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "b", transfuse.Request { url: "b.test" })?
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        tell(mut s, .Send)
+        s.arrived(sample())
+        write_file("/box/a.http", "GET a.test\n\n")
+        write_file("/box/Local.env", "x=1\n")
+        s.look_again()
+        assert s.saved.len() == 2 && s.open == .Some(1) && s.url == "b.test" && s.envs == ["Local"]
+        assert !s.previous_reply() && !s.reply.text.is_empty()
+        write_file("/box/b.http", "GET b.test/2\n\n")
+        s.look_again()
+        assert s.url == "b.test/2" && s.previous_reply() && !s.reply.text.is_empty()
+        // Without a file it stays on show, and nothing brings the file back by itself.
+        std.sys.Fs.remove("/box/b.http")?
+        s.look_again()
+        assert s.saved.len() == 1 && s.open is .None && s.url == "b.test/2"
+        tell(mut s, .Autosave)
+        assert !std.sys.Fs.exists("/box/b.http")?
+        // The list doesn't know this one yet.
+        tell(mut s, .New)
+        write_file("/box/c.http", "GET theirs.test\n\n")
+        tell(mut s, .Name("c"))
+        tell(mut s, .Url("mine.test"))
+        tell(mut s, .Save)
+        assert read_file("/box/c.http") == "GET theirs.test\n\n" && read_file("/box/c 2.http") == "GET mine.test\n\n"
+    }
+}
+
+test "variables that another program changed aren't overwritten, and quitting keeps both" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "a", transfuse.Request { url: "a.test" })?
+        write_file("/box/variables.env", "x=1\n")
+        let s = App.start("/box")
+        tell(mut s, .Open(0))
+        assert s.vars.text == "x=1\n"
+        write_file("/box/variables.env", "x=2\n")
+        s.look_again()
+        assert s.vars.text == "x=2\n" && !s.clash_vars
+        write_file("/box/variables.env", "x=3\n")
+        tell(mut s, .Tab(.Vars))
+        tell(mut s, .Act { which: .Vars, act: .Insert { text: "y=1\n" }, pane: transfuse.Pane {} })
+        tell(mut s, .Autosave)
+        assert s.clash_vars && read_file("/box/variables.env") == "x=3\n"
+        let other = s.clone()
+        let last = s.clone()
+        tell(mut s, .KeepMine)
+        assert !s.clash_vars && s.trouble == "" && read_file("/box/variables.env") == s.vars.text && s.vars.text.contains("y=1")
+        write_file("/box/variables.env", "x=3\n")
+        tell(mut other, .TakeFile)
+        assert !other.clash_vars && !other.vars_dirty && other.vars.text == "x=3\n"
+        tell(mut other, .Act { which: .Vars, act: .Insert { text: "z=1\n" }, pane: transfuse.Pane {} })
+        tell(mut other, .Autosave)
+        assert !other.clash_vars && read_file("/box/variables.env").contains("z=1")
+        // The request was changed too.
+        write_file("/box/variables.env", "x=4\n")
+        write_file("/box/a.http", "GET theirs.test\n\n")
+        tell(mut last, .Url("mine.test"))
+        tell(mut last, .Quit)
+        assert read_file("/box/variables.env") == "x=4\n" && read_file("/box/variables.env.mine").contains("y=1")
+        assert read_file("/box/a.http") == "GET theirs.test\n\n" && read_file("/box/a copy.http") == "GET mine.test\n\n"
+    }
+}

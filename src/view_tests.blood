@@ -1642,3 +1642,23 @@ test "the tabs of the request have room, and Scripts shows what runs" {
         }
     }
 }
+
+test "a line asks which version to keep when another program changed the file" {
+    provide { std.sys.MemFs } {
+        transfuse.save("/box", "a", transfuse.Request { url: "a.test" })?
+        let r = rig()
+        tell(mut r.s, .Open(0))
+        let bar = root_id().child("main").child("panes").child("ask").child("private")
+        assert !r.has(bar)
+        for mine in [true, false] {
+            transfuse.save("/box", "a", transfuse.Request { url: "theirs.test" })?
+            let typed = "mine.test/$mine"
+            tell(mut r.s, .Url(typed.clone()))
+            tell(mut r.s, .Autosave)
+            assert r.has(bar.child("mine")) && r.has(bar.child("file"))
+            r.does(.Activate { id: bar.child(if mine { "mine" } else { "file" }) })
+            assert !r.has(bar) && r.s.url == if mine { typed } else { "theirs.test" }
+            assert transfuse.read_text("/box/a.http") == .Some("GET ${r.s.url}\n\n")
+        }
+    }
+}

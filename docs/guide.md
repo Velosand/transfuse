@@ -173,6 +173,17 @@ The folder has to be one for requests, so the app refuses your whole home folder
 
 If the folder is gone when the app starts, for example because a disk isn't connected, the app says so and shows `~/Transfuse`.
 
+### When another program changes a file
+
+Each request is a `.http` file, so `git pull`, an editor or an AI tool can change it while the app is open. The app reads the folder again each time you come back to its window. New and changed requests then show up by themselves.
+
+If you typed something in the same request before that, the app doesn't save it. It shows a line under the request, "Changed in another program":
+
+- **Keep mine** saves what you typed over the file.
+- **Use the new one** shows what the other program wrote. What you typed since the last save is gone.
+
+Variables work the same way. If you close the app without choosing, it keeps both. What you typed is then in a new request with `copy` at the end of its name. Variables go to a file that ends in `.mine`, such as `variables.env.mine`.
+
 ## Share requests
 
 1. Open a request and click Share at the top. For a whole folder, click the run button beside it and then Share, or choose Whole folder in the Share pop-up.

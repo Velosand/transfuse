@@ -44,6 +44,13 @@ pub fn save_new(folder: str, name: str, r: Request) needs { std.sys.Fs } fails {
     if done is .Err(_) { save(folder, name, r)? }
 }
 
+/// What the file of a request says now, if another program has changed it since it was `known`. A file that is gone isn't a change.
+pub fn changed_to(folder: str, name: str, known: Request) -> Option<Request> needs { std.sys.Fs } {
+    let text = read_text(path_of(folder, name))?
+    let now = Request.from_file(text)
+    if now.same(known) { .None } else { .Some(now) }
+}
+
 /// A file that people can edit, or nothing if it can't be read as text.
 /// Windows PowerShell and older Windows editors put a mark (EF BB BF) in front of UTF-8 text.
 pub fn read_text(path: str) -> Option<str> needs { std.sys.Fs } {

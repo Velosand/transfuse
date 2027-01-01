@@ -37,6 +37,12 @@ pub fn Request.to_file(r: Request) -> str {
     out
 }
 
+/// Whether both are the same once they are in a file.
+pub fn Request.same(r: Request, other: Request) -> bool {
+    let (a, b) = (r.to_file(), other.to_file())
+    a == b || Request.from_file(a).to_file() == Request.from_file(b).to_file()
+}
+
 pub fn Request.from_file(text: str) -> Request {
     let r = Request {}
     let at: u64 = 0
