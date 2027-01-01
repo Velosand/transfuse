@@ -8,7 +8,7 @@ return line => line === undefined ? next() : next ? next(line) : start(line);
 function start(given) {
 const at = JSON.parse(given);
 delete globalThis.WebAssembly;
-const did = { set: {}, unset: [], local: at.local, tests: [], log: [], error: "", request: null };
+const did = { set: {}, unset: [], local: at.local, tests: [], log: [], error: "", request: null, skip: false, next: null };
 const { stringify, parse } = JSON;
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const text = v => typeof v === "string" ? v : v === undefined || v === null ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
@@ -419,7 +419,7 @@ expect.fail = why => fail(why ?? "expect.fail()");
 // The first mistake ends the script that is running.
 let asks = [], timers = [], rest;
 const wrong = e => {
-  if (did.error) return;
+  if (did.error || did.skip) return;
   const m = e instanceof Error ? e.message : "";
   did.error = e === null || m === "out of memory" ? "It needed too much memory." : e instanceof Error ? (e.name === "Error" ? m : `${e.name}: ${m}`) : show(e);
   // Two lines come before the script. Each engine says in its own way where it was, and the Mac's also names this file.
@@ -489,15 +489,23 @@ const sendRequest = (r, f) => {
   got.then(a => call(f, null, a, { cookies: cookies(came.get(a).headers) }), e => call(f, e));
   return pm;
 };
-const jar = cookies(a?.headers ?? []), near = scope(true), far = scope(false), order = () => say("setNextRequest does nothing in Transfuse. A run sends the requests in their order.");
+const jar = cookies(a?.headers ?? []), near = scope(true), far = scope(false);
+// What a run does next. It means nothing when one request is sent by itself.
+const order = n => { did.next = n === null || n === undefined ? "" : text(n); };
+const skipRequest = () => {
+  if (a) return say("skipRequest does nothing after the reply");
+  did.skip = true;
+  asks.length = timers.length = 0;
+  throw new Error("skipped");
+};
 globalThis.pm = {
   info: { eventName: a ? "test" : "prerequest", requestName: at.name, requestId: at.id, iteration: at.row_at, iterationCount: at.rows },
   variables: near, environment: { name: at.env, ...far }, collectionVariables: far, globals: far,
   iterationData: { get: k => at.row[k], has: k => own(at.row, k), toObject: () => ({ ...at.row }), toJSON: () => at.row },
-  request, response, test, expect, sendRequest, cookies: jar, execution: { setNextRequest: order, location: { current: at.name } },
+  request, response, test, expect, sendRequest, cookies: jar, execution: { setNextRequest: order, skipRequest, location: { current: at.name } },
 };
 missing(pm, ["visualizer", "vault", "require", "message", "messages", "mock"], "pm.");
-missing(pm.execution, ["skipRequest", "runRequest"], "pm.execution.");
+missing(pm.execution, ["runRequest"], "pm.execution.");
 missing(jar, ["jar"], "pm.cookies.");
 missing(globalThis, ["_", "moment", "cheerio", "tv4", "Ajv", "xml2Json", "xml2js", "URL", "URLSearchParams"]);
 globalThis.require = n => ({ "crypto-js": CryptoJS, uuid: { v4: uuid }, chai: { expect }, buffer: { Buffer }, atob: globalThis.atob, btoa: globalThis.btoa })[n] ?? fail(`require("${n}") isn't available in Transfuse's scripts yet`);
@@ -536,6 +544,7 @@ next = given => {
     // Until nothing is left to do: no code, no request and no timer.
     await new Promise(yes => { rest = yes; });
     for (const t of did.tests) if (t.open) { t.open = false; t.why ||= "It never ended."; }
+    if (did.skip) break;
     if (!did.error) for (const k of Object.keys(tests)) did.tests.push({ name: k, why: tests[k] ? "" : "It is false.", status: looked && !!tests[k] });
     globalThis.tests = {};
     if (!ended && !did.error) did.error = "It waits for something that never comes.";

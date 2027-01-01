@@ -267,7 +267,19 @@ def safe():
     assert sum(map(len, got["log"])) < 101000 and got["log"][-1] == "The rest was left out."
 
 
-with concurrent.futures.ThreadPoolExecutor(7) as many:
-    for job in [many.submit(f) for f in (hashes, before, values, tests, requests, aes, safe)]:
+def order():
+    got = run(["pm.execution.skipRequest(); throw 1", "console.log('no')"])
+    assert got["skip"] and not got["error"] and not got["log"] and not got["asked"], got
+    # Waiting for something, or a catch, doesn't bring it back.
+    for code in ["setTimeout(() => console.log('no'), 1); pm.execution.skipRequest()", "try { pm.execution.skipRequest() } catch {}", "setTimeout(() => pm.execution.skipRequest(), 1)", "await null; pm.execution.skipRequest()"]:
+        got = run(code)
+        assert got["skip"] and not got["error"] and not got["log"], (code, got)
+    assert not run("pm.execution.skipRequest()", reply=REPLY)["skip"]
+    for code, want in [("pm.execution.setNextRequest('B')", "B"), ("postman.setNextRequest('B'); pm.execution.setNextRequest(null)", ""), ("1", None)]:
+        assert run(code)["next"] == want and run(code, reply=REPLY)["next"] == want, code
+
+
+with concurrent.futures.ThreadPoolExecutor(8) as many:
+    for job in [many.submit(f) for f in (hashes, before, values, tests, requests, aes, safe, order)]:
         job.result()
 print("RESULT scripts worked", flush=True)

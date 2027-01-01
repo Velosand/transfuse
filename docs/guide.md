@@ -245,9 +245,32 @@ Each part has a smallest size. The app remembers the sizes in `~/Transfuse/.layo
 2. Click Run. Every request in the folder and its subfolders is sent, one after another, with the environment in use.
 3. Look at the list. A request failed if it got no reply, a status of 400 or higher, or a failed [check](#check-a-reply). Click one to open it.
 
-Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`. A run really sends everything, so a `DELETE` in the folder deletes. To use a token from the first reply in the others, see [Use a value from a reply](#use-a-value-from-a-reply).
+Requests are sent in the order of their names, folder by folder. To change the order, put numbers in front, such as `1 Sign in` and `2 List`, or drag them as in the [Runner](#choose-what-runs-and-in-what-order). A run really sends everything, so a `DELETE` in the folder deletes. To use a token from the first reply in the others, see [Use a value from a reply](#use-a-value-from-a-reply).
 
 To also check what is in the replies, add [checks](#check-a-reply), or let an [AI tool](#use-it-from-ai-tools) run the folder and judge them.
+
+## Choose what runs, and in what order
+
+The Runner sends any requests you choose, from every folder, in your order.
+
+1. Click Runner at the bottom of the list. It shows all your requests.
+2. Tick the ones to send. Drag the three lines beside a request to move it.
+3. Click Run.
+
+These settings also work for a [folder](#run-a-folder):
+
+| Setting | What it does |
+|---|---|
+| Times | Sends everything that many times, up to 10,000 |
+| Pause in ms | Waits between two requests. 1,000 is one second |
+| Stop after a request that fails | Leaves out the rest |
+| Last, beside a request | Sends it at the end, also after a failure. Use it for a request that deletes what the others made |
+
+**To keep it as a list**, type a name at the bottom and click Save. Open it again from the menu at the top of the Runner. A list is a text file such as `Smoke.run` beside your requests, so you can share it with git and [run it on the command line](#in-an-order-of-your-own). It has the requests and their order, but not the other settings.
+
+**After a run**, click Save results to keep them as JUnit (`.xml`) or JSON. Click Change the run to go back to the settings.
+
+A [script](#scripts) can also leave out a request with `pm.execution.skipRequest()`, or choose the next one with `pm.execution.setNextRequest("Name")`. WebSockets and gRPC calls can't be part of a run in the window.
 
 ## Run a folder with a data file
 
@@ -399,7 +422,11 @@ A check says what the reply of a request has to be like. For anything that a che
 |---|---|
 | `is 200` | is the same |
 | `is not draft` | is something else |
-| `contains @example.com` | has this text in it |
+| `is one of 200, 201` | is one of these. `is not one of` is the opposite |
+| `is a number` | is of this kind. Also `a string`, `a boolean`, `a list` and `an object`, and `is not a number` |
+| `is empty`, `is not empty` | has nothing in it, or has something |
+| `contains @example.com` | has this text in it. `does not contain` is the opposite |
+| `has 3 items` | is a list with that many items |
 | `above 5`, `below 500` | is a larger or a smaller number |
 | `exists`, `is missing` | is in the reply, or isn't |
 
@@ -464,6 +491,7 @@ The older names, such as `postman.setEnvironmentVariable`, `tests` and `response
 - **Values you set** are kept in memory, like [values from replies](#use-a-value-from-a-reply), and are gone when you close the app. All three scopes share one list. Your `.env` files don't change.
 - **For a whole folder:** put a file `.before.js` or `.after.js` in the folder, such as `~/Transfuse/Shop/.before.js`. It runs for every request in it, before the script of the request itself.
 - **In a run:** scripts also run in a run of a folder, with a data file and [on the command line](#run-from-the-command-line).
+- **The order of a run:** `pm.execution.setNextRequest("Name")` chooses what is sent next, and `setNextRequest(null)` ends the run, or its current row. Requests that go last are still sent. `pm.execution.skipRequest()`, in a script before the request, leaves that request out. A run stops after 1,000 such changes, so a mistake can't go on for ever. For one request by itself, `setNextRequest` does nothing.
 - **Requests of a script:** they go through your proxy, with your [client certificates](#client-certificates). `{{names}}` in them aren't filled in, so use `pm.variables.replaceIn`. In the window they use your cookies too. A script can send 50 of them, one after another, and each can take a minute.
 - **When an error is right:** if a test looks at the status and passes, a status such as 404 counts as good.
 
@@ -480,8 +508,7 @@ A script can read the values of the request, its folders and its environment, su
 
 ### What scripts can't do yet
 
-- `pm.visualizer`, `pm.vault`, `pm.cookies.jar` and `pm.execution.skipRequest` aren't there. Nor are packages such as `lodash`, `moment` and `ajv`, or other encryption than AES. A script that uses one stops, and the app says which one it was.
-- `setNextRequest` does nothing. A run keeps its order. For another one, [write a list](#in-an-order-of-your-own).
+- `pm.visualizer`, `pm.vault`, `pm.cookies.jar` and `pm.execution.runRequest` aren't there. Nor are packages such as `lodash`, `moment` and `ajv`, or other encryption than AES. A script that uses one stops, and the app says which one it was.
 - Scripts don't run for WebSockets and gRPC, or for replies larger than 10 MB.
 - A script can send text and forms, but no files.
 - On a Mac, the engine of macOS runs scripts, and on Windows and Linux it is QuickJS. The `pm` commands are the same, but the words of an error can differ. `toLocaleString` writes dates and numbers in the way of a country only on a Mac.
@@ -500,6 +527,7 @@ transfuse run Shop --env Production         # with an environment
 transfuse run Shop --data users.csv         # once for each row of a file
 transfuse run Smoke.run                     # requests in an order of your own
 transfuse run Shop --bail                   # stops after the first request that fails
+transfuse run Shop --times 5 --delay 1000   # five times, with a second between two requests
 transfuse run Shop --report results.xml     # also saves the results, as JUnit or JSON
 transfuse run Shop --scripts                # also runs scripts that aren't turned on
 transfuse run Shop --dir ./api              # requests from another folder than ~/Transfuse
@@ -537,7 +565,7 @@ FAIL  404  GET  Shop/2 List  41 ms
 
 ### In an order of your own
 
-A folder is sent in the order of its names. For another order, or for requests from more than one folder, write a list:
+A folder is sent in the order of its names. For another order, or for requests from more than one folder, use a list. Save one in the [Runner](#choose-what-runs-and-in-what-order), or write it yourself:
 
 1. Make a text file in `~/Transfuse`, or in the folder you use with `--dir`. Its name ends in `.run`, such as `Smoke.run`.
 2. Write the name of one request on each line, as the app shows it. A line that starts with `#` is a comment.
@@ -555,7 +583,7 @@ Shop/Orders/Delete  cleanup
 - **After a failure**, the run goes on, so you see everything that is wrong. Add `--bail` to stop at the first failure. That helps when the other requests need the one that failed, such as a sign-in. Requests with `cleanup` are still sent.
 - With `--data`, the whole list is sent for each row. `--bail` then also leaves out the rows that come after.
 - If a name in the list is wrong, nothing is sent, and the command says which line it is.
-- A backup includes these lists. The window doesn't show them.
+- A backup includes these lists.
 
 ### Reports
 

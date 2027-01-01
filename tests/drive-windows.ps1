@@ -209,14 +209,14 @@ Import collection.json import Shop\Teapot.http
 Get-ChildItem $box | ForEach-Object Name
 if (!(Test-Path "$box\Shop\Users\Add.http") -or !(Test-Path "$box\Shop\Teapot.http")) { Fail 'importing' }
 
-Click 178 106; Shot run-ask; Click 972 232; Start-Sleep 1   # A mock server with the example from the collection
+Click 178 106; Shot run-ask; Click 972 305; Start-Sleep 1   # A mock server with the example from the collection
 if (!"$(curl.exe -s -m 5 localhost:4010/teapot)".Contains('"mock": true')) { Shot mock; Fail 'answering as a mock server' }
 Start-Sleep -Milliseconds 500; Shot mock; Click 975 232; Start-Sleep 1
 if (curl.exe -s -m 5 localhost:4010/teapot) { Fail 'stopping the mock server' }
 Click 856 159   # Runs the Shop folder
 Sent 'GET /teapot", "POST /users", "GET /users'
 Shot run
-Click 800 268; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
+Click 800 232; Click 600 66; Keys '{ENTER}'; Start-Sleep -Milliseconds 500
 
 Import bruno\opencollection.yml bruno Ward\Ping.http
 if (!(Test-Path "$box\Ward\Ping.http")) { Fail 'importing from Bruno' }

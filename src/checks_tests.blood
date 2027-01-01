@@ -2,7 +2,7 @@ namespace transfuse
 
 priv fn why(check: str) -> str {
     let c = Carry {}
-    let r = Reply { status: 404, micros: 120_000, head: "HTTP/1.1 404\r\nETag: \"v1\"\r\nSet-Cookie: a=1\r\n", body: std.bytes.of_str("{\"n\": 5, \"list\": [{\"name\": \"Ada is here\"}], \"none\": null, \"empty\": \"\", \"token\": \"t1\"}") }
+    let r = Reply { status: 404, micros: 120_000, head: "HTTP/1.1 404\r\nETag: \"v1\"\r\nSet-Cookie: a=1\r\n", body: std.bytes.of_str("{\"n\": 5, \"list\": [{\"name\": \"Ada is here\"}], \"none\": null, \"empty\": \"\", \"token\": \"t1\", \"no\": [], \"yes\": true, \"word\": \"a number\"}") }
     c.judge("# @check $check", "# @check $check", r)
     assert c.checks.len() == 1 && c.checks[0].why.is_empty() == c.miss.is_empty()
     c.checks[0].why.clone()
@@ -10,14 +10,18 @@ priv fn why(check: str) -> str {
 
 test "checks look at every part of a reply" {
     for good in ["status is 404", "status is not 200", "status above 399", "time below 500", "time above 100", "body contains Ada", "header ETag is \"v1\"", "header etag contains v1", "header X is missing"
-        "n is 5", "n above 4.5", "n exists", "list[0].name is Ada is here", "list[0].name contains is", "none is null", "none is missing", "nope is missing", "nope is not 5", "empty is \"\"", "empty exists", " n  is  5 "] {
+        "n is 5", "n above 4.5", "n exists", "list[0].name is Ada is here", "list[0].name contains is", "none is null", "none is missing", "nope is missing", "nope is not 5", "empty is \"\"", "empty exists", " n  is  5 "
+        "status is one of 200, 404", "status is not one of 200, 201", "list[0].name is one of \"Bob, Jr\", \"Ada is here\"", "nope is not one of 1, 2", "n is a number", "list is a list", "list[0] is an object", "token is a string", "token is text"
+        "yes is a boolean", "n is not a string", "none is not a number", "status is a number", "body is text", "word is \"a number\"", "no is empty", "empty is empty", "list is not empty", "token is not empty", "list has 1 item", "no has 0 items"
+        "body does not contain nope", "nope does not contain 5", "header etag does not contain v2"] {
         // The quotes around a value aren't part of it.
         if good.starts_with("header ETag") { assert why(good) == "It is \"v1\"."; continue }
         assert why(good) == ""
     }
     for (bad, want) in [("status is 200", "It is 404."), ("n below 5", "It is 5."), ("nope exists", "It isn't there."), ("nope is 1", "It isn't there."), ("n is missing", "It is 5."), ("n above x", "x isn't a number.")
         ("list[0].name above 1", "It is Ada is here."), ("empty is 1", "It is empty."), ("body contains nope", "It is something else."), ("token is t2", "It is something else."), ("header Set-Cookie is x", "It is something else.")
-        ("n is {{x}}", "{{x}} has no value."), ("n", "Write it like: status is 200, or data.id exists."), ("is 5", "Write it like: status is 200, or data.id exists."), ("n is ", "Write it like: status is 200, or data.id exists.")] { assert why(bad) == want }
+        ("n is {{x}}", "{{x}} has no value."), ("n", "Write it like: status is 200, or data.id exists."), ("is 5", "Write it like: status is 200, or data.id exists."), ("status is one of 200, 201", "It is 404."), ("n is a string", "It is 5."), ("token is a number", "It is something else."), ("none is a string", "It isn't there."), ("no is not empty", "It is []."), ("nope is empty", "It isn't there.")
+        ("list has 2 items", "It has 1."), ("n has 1 item", "It isn't a list."), ("list has x items", "x isn't a number."), ("list has 2", "Write it like: status is 200, or data.id exists."), ("body does not contain Ada", "It is something else."), ("n is ", "Write it like: status is 200, or data.id exists.")] { assert why(bad) == want }
 }
 
 test "a check about the status decides whether it is right" {

@@ -1,0 +1,160 @@
+/// The runner: which requests are sent, in what order, how often, and when it stops.
+namespace transfuse.app
+
+priv fn run_id() -> ui.Id { root_id().child("main").child("panes").child("answer").child("run") }
+
+struct Says { status: i64 = 200, next: Option<str> = .None }
+
+/// What a run sends, with `reply` for each request. A script can choose what comes next.
+priv fn sent_by(mut s: App, reply: |str, u64| -> Says) -> str needs { std.sys.Fs } {
+    let out = ""
+    let n: u64 = 0
+    while s.run.on && n < 5000 {
+        let name = s.run.steps[s.run.at].name.clone()
+        s.step()
+        assert s.sending
+        out.push("${transfuse.split_name(name).1}")
+        let Says { status, next } = reply(name, n)
+        if s.run.rows.is_empty() { s.carry.next = next } else { s.run.carry.next = next }
+        s.arrived(transfuse.Reply { status, micros: 1 })
+        n += 1
+    }
+    out
+}
+
+priv fn order(s: App) -> str {
+    let out = ""
+    for p in s.run.steps { out.push("${if p.on { "" } else { "-" }}${transfuse.split_name(p.name).1}${if p.cleanup { "!" } else { "" }}") }
+    out
+}
+
+test "the runner sends what is ticked, in the order of the user, and keeps it as a list" {
+    provide { std.sys.MemFs } {
+        for name in ["A/a", "A/b", "B/c", "d"] { transfuse.save("/box", name, transfuse.Request { url: "x.test/$name" })? }
+        transfuse.save("/box", "W/s", transfuse.Request { url: "wss://x.test" })?
+        let r = rig()
+        tell(mut r.s, .Runner)
+        // Nothing is ticked at first, and what can't be part of a run isn't there.
+        assert r.s.run.wide && r.s.run.ticked() == 0 && r.s.run.steps.len() == 4
+        r.w.invalidate()
+        r.frame()
+        assert !r.has(run_id().child("head").child("start"))
+        assert r.press(run_id().child("env").child("all").child("go")) && r.s.run.ticked() == 4
+        let steps = run_id().child("steps")
+        let was = order(r.s)
+        assert r.press(steps.index(1).child("on").child("tick")) && r.s.run.ticked() == 3 && !r.s.run.steps[1].on
+        assert r.press(steps.index(1).child("on").child("tick")) && order(r.s) == was
+        // The first one goes two places down.
+        let .Some(b) = r.w.rect_of(steps.index(0).child("move")) else { assert false; return }
+        let first = r.s.run.steps[0].name.clone()
+        r.does(.Move { x: b.x + 5.0, y: b.y + 10.0 })
+        r.does(.Down { x: b.x + 5.0, y: b.y + 10.0 })
+        r.does(.Move { x: b.x + 5.0, y: b.y + 40.0 })
+        r.does(.Move { x: b.x + 5.0, y: b.y + 64.0 })
+        assert r.s.run.drag == .Some((0, 2))
+        r.does(.Up { x: b.x + 5.0, y: b.y + 64.0 })
+        assert r.s.run.steps[2].name == first && r.s.run.drag is .None && r.s.open is .None
+        // What cleans up goes to the end.
+        assert r.press(steps.index(0).child("last")) && r.s.run.steps[3].cleanup && !r.s.run.steps[2].cleanup
+        let now = order(r.s)
+        tell(mut r.s, .SaveList)
+        assert r.s.run.said.starts_with("Type a name")
+        tell(mut r.s, .ListName("Smoke"))
+        tell(mut r.s, .RunTick(.Some(0)))
+        let off = r.s.run.steps[0].name.clone()
+        r.w.invalidate()
+        r.frame()
+        assert r.press(run_id().child("keep").child("save")) && r.s.lists == ["Smoke"] && r.s.run.list == "Smoke"
+        let .Some(text) = transfuse.read_text("/box/Smoke.run") else { assert false; return }
+        assert text.lines().len() == 3 && text.ends_with("  cleanup\n") && !text.contains("$off\n")
+        // The list opens as it was, with the others below it to be ticked.
+        transfuse.replace_file("/box/Smoke.run", "# why\n$text")?
+        tell(mut r.s, .Runner)
+        assert r.s.lists == ["Smoke"] && r.s.run.ticked() == 0
+        tell(mut r.s, .Choose(.List, 1))
+        assert r.s.run.list == "Smoke" && r.s.run.ticked() == 3 && r.s.run.notes == ["# why"]
+        // Another name renames it, and no other list is written over.
+        transfuse.replace_file("/box/Other.run", "d\n")?
+        tell(mut r.s, .ListName("other"))
+        tell(mut r.s, .SaveList)
+        assert r.s.run.said == "There is already a list named Other."
+        tell(mut r.s, .ListName("New"))
+        tell(mut r.s, .SaveList)
+        assert r.s.lists == ["New", "Other"] && transfuse.read_text("/box/New.run") == .Some("# why\n$text")
+        tell(mut r.s, .DropList)
+        assert r.s.lists.len() == 2
+        tell(mut r.s, .DropList)
+        assert r.s.lists == ["Other"] && r.s.run.list == "" && r.s.run.wide
+        // A request that is gone is named, and the rest is still there.
+        transfuse.replace_file("/box/Other.run", "d\nnope\n")?
+        tell(mut r.s, .Choose(.List, 1))
+        assert r.s.run.ticked() == 1 && r.s.run.said == "line 2: there is no request named nope."
+        assert now.ends_with("!")
+    }
+}
+
+test "a run stops, repeats and waits as the user wants" {
+    provide { std.sys.MemFs } {
+        for name in ["R/a", "R/b", "R/c", "R/d"] { transfuse.save("/box", name, transfuse.Request { url: "x.test" })? }
+        let s = App.start("/box")
+        tell(mut s, .Run("R"))
+        tell(mut s, .RunLast(3))
+        tell(mut s, .RunTick(.Some(1)))
+        tell(mut s, .StartRun)
+        assert sent_by(mut s, { _, _ => Says {} }) == "acd" && s.run.sent == 3 && s.run.bad == 0
+        // After a failure only what cleans up is sent, and no other round.
+        tell(mut s, .RunChange)
+        tell(mut s, .RunBail)
+        tell(mut s, .RunTimes("3"))
+        tell(mut s, .StartRun)
+        assert sent_by(mut s, { _, n => Says { status: if n == 3 { 500 } else { 200 } } }) == "acdad" && s.run.bad == 1 && s.run.row == 1
+        assert s.run.log.text == "Round 1: 3 sent\nRound 2: 1 of 2 failed\n    500  GET  R/a"
+        assert s.report("x.xml").contains("name=\"R/a, row 2\"") && s.report("x.json").contains("\"failed\": 1")
+        // Wrong numbers are named, and nothing is sent.
+        for (times, delay, why) in [("0", "", transfuse.ROUNDS_WRONG), ("x", "", transfuse.ROUNDS_WRONG), ("2", "99999999", transfuse.DELAY_WRONG), ("2", "-1", transfuse.DELAY_WRONG)] {
+            tell(mut s, .RunChange)
+            tell(mut s, .RunTimes(times.clone()))
+            tell(mut s, .RunDelay(delay.clone()))
+            tell(mut s, .StartRun)
+            assert !s.run.on && s.run.wrong() == why
+        }
+    }
+}
+
+test "a run waits between two requests, and not before the first" {
+    provide { std.sys.Host } {
+        let r = Run { delay: "40" }
+        assert r.rested()
+        r.rest = true
+        let start = transfuse.now_ms()
+        assert !r.rested()
+        while !r.rested() && transfuse.now_ms() < start + 5000 { }
+        assert transfuse.now_ms() >= start + 40 && r.rested()
+    }
+}
+
+test "scripts choose what a run sends next" {
+    provide { std.sys.MemFs } {
+        for name in ["R/a", "R/b", "R/c", "R/d"] { transfuse.save("/box", name, transfuse.Request { url: "x.test" })? }
+        let s = App.start("/box")
+        tell(mut s, .Run("R"))
+        tell(mut s, .RunLast(3))
+        tell(mut s, .StartRun)
+        assert sent_by(mut s, { _, n => Says { next: if n == 0 { .Some("c") } else if n == 1 { .Some("R/b") } else { .None } } }) == "acbcd"
+        assert s.run.steps[2].times == 2 && s.run.sent == 5
+        // An empty name ends it, and what cleans up is still sent.
+        tell(mut s, .StartRun)
+        assert sent_by(mut s, { _, n => Says { next: if n == 0 { .Some("") } else { .None } } }) == "ad" && s.run.bad == 0
+        tell(mut s, .StartRun)
+        assert sent_by(mut s, { _, n => Says { next: if n == 0 { .Some("nope") } else { .None } } }) == "ad" && s.run.bad == 1 && s.run.steps[0].error == transfuse.no_jump("nope")
+        // A circle ends.
+        tell(mut s, .StartRun)
+        assert sent_by(mut s, { name, _ => Says { next: if name == "R/a" { .Some("a") } else { .None } } }).len() == transfuse.JUMPS_MAX + 2 && s.run.bad == 1
+        // A request that is gone doesn't repeat what the one before it chose.
+        tell(mut s, .StartRun)
+        s.carry.next = .Some("a")
+        s.run.steps[0].name = "R/gone"
+        s.step()
+        assert s.run.at == 1 && s.run.bad == 1
+    }
+}

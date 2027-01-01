@@ -114,6 +114,23 @@ got = json.load(open(home + "/r.json", encoding="utf-8"))
 assert (got["sent"], got["failed"], got["skipped"], got["environment"]) == (3, 1, 5, "Local") and [r["result"] for r in got["requests"]] == ["passed", "failed", "skipped", "passed"] + ["skipped"] * 4, got
 code, out, err = run("run", "Odd", "--bail")
 assert code == 1 and out.splitlines()[1] == "1 request, 1 failed, 3 not sent. Environment: Local", out
+# More than once, with a pause, and scripts that choose what comes next.
+start = time.time()
+code, out, err = run("run", "Shop/1 Sign in", "--times", "3", "--delay=300", "--report", "r.xml")
+assert code == 0 and time.time() - start >= 0.6 and out.splitlines()[2].startswith("ok    round 3  200  GET  Shop/1 Sign in") and out.splitlines()[3] == "3 requests for 3 rounds, 0 failed. Environment: Local", out + err
+assert [c.get("name") for c in xml.etree.ElementTree.parse(home + "/r.xml").getroot()[0]] == [f"Shop/1 Sign in, row {i}" for i in (1, 2, 3)]
+for name, path, part, code in [("1 a", "users", "after", "pm.execution.setNextRequest('3 c')"), ("2 b", "users", "after", ""), ("3 c", "teapot", "before", "pm.execution.skipRequest()"), ("4 d", "users", "after", "pm.execution.setNextRequest(null)"), ("5 e", "teapot", "after", "")]:
+    put(box + f"/Flow/{name}.http", f"GET {{{{host}}}}/{path}\n# @{part}\n# | {code}\n\n")
+code, out, err = run("run", "Flow", "--scripts", "--report", "r.json")
+assert code == 0 and [l.split("Flow/")[1][0] for l in out.splitlines()[:-1]] == ["1", "3", "4"] and out.splitlines()[1] == "skip  Flow/3 c" and "2 requests, 0 failed, 1 not sent" in out, out + err
+assert [r["result"] for r in json.load(open(home + "/r.json", encoding="utf-8"))["requests"]] == ["passed", "skipped", "passed"]
+put(box + "/Flow/1 a.http", "GET {{host}}/users\n# @after\n# | pm.execution.setNextRequest('nope')\n\n")
+code, out, err = run("run", "Flow", "--scripts")
+assert code == 1 and "chose nope" in out and "1 request, 1 failed" in out, out + err
+for words in [["--times", "0"], ["--times", "x"], ["--delay", "70000"], ["--times", "2", "--data", "rows.json"]]:
+    code, out, err = run("run", "Shop", *words)
+    assert code == 2 and not out, (words, code, out, err)
+
 put(box + "/Wrong.run", "Shop\n\nNope cleanup\n")
 put(box + "/Empty.run", "# nothing\n")
 for words, why in [(["Wrong.run"], "line 3: there is no request named Nope"), (["Empty.run"], "line 1"), (["Nope.run"], "There is no file Nope.run"), (["Shop", "--report", "r.txt"], ".xml or .json"), (["Shop/", "--report", "no/r.xml"], "Could not save")]:

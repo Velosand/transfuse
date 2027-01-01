@@ -2,9 +2,14 @@
 
 ## 2027-01-01
 
-Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token. 0.30.1 no longer writes over a request that another program changed.
+Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token. 0.30.1 no longer writes over a request that another program changed. 0.31.0 has a Runner, which sends the requests you choose in your order, and lets scripts skip a request or choose the next one.
 
 ### Added
+
+- **0.31.0:** The Runner. Click Runner at the bottom of the list, tick requests from any folder, and drag them into order. You can run them several times, wait between requests, stop after a failure, and choose requests that are always sent last. Save the order as a list, which also works in `transfuse run`, and save the results as JUnit or JSON. A run of a folder has the same settings. Before, the window could only send a whole folder in the order of its names. Thanks to royhananwar for the idea.
+- **0.31.0:** Scripts can use `pm.execution.skipRequest()` to leave out a request and `pm.execution.setNextRequest()` to choose the next one, as in Postman. This works in the window, in `transfuse run` and for AI tools. Before, the first one stopped the script with an error, and the second one did nothing.
+- **0.31.0:** More checks without code: `is one of 200, 201`, `is a number`, `is empty`, `has 3 items` and `does not contain`. Before, these needed a script.
+- **0.31.0:** `transfuse run` has `--times` and `--delay`, to run something several times and to wait between two requests.
 
 - **0.30.0:** Scripts. Open a request, click Scripts, and write JavaScript that runs before it is sent or after its reply. It uses the same `pm` commands as Postman, such as `pm.test`, `pm.expect` and `pm.environment.set`, so you can sign a request or test a reply. Scripts come along in an import from Postman, and stay off until you read them and turn them on for that collection. A script can send another request with `pm.sendRequest`, for example to sign in first, and encrypt with `CryptoJS.AES`. The app lists every request that a script sends. Scripts can't open files. They also run in folders and in `transfuse run`. Packages such as `lodash` aren't there yet. Before, scripts were left out of an import, and a reply could only be tested with checks.
 - **0.30.0:** The app tells you when you typed a password or a token into a request or a variable. Click Keep it private, and the value moves to a private file that git ignores, with a name such as `{{token}}` in its place. Someone who gets the folder from git sees which values are missing and can fill them in privately. Before, only an import did this, so a typed token was easy to commit by accident.

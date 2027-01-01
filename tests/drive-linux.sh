@@ -157,14 +157,14 @@ pick "$here/collection.json" import Shop/Teapot.http
 ls -1 "$box"
 [ -f "$box/Shop/Users/Add.http" ] && [ -f "$box/Shop/Teapot.http" ] || fail 'importing'
 
-click 178 106; shot run-ask; click 1144 232; sleep .5   # A mock server with the example from the collection
+click 178 106; shot run-ask; click 1144 305; sleep .5   # A mock server with the example from the collection
 curl -s -m 5 localhost:4010/teapot | grep -qF '{"mock": true}' || fail 'answering as a mock server'
 sleep .3; shot mock; click 1147 232; sleep .3
 ! curl -s -m 2 localhost:4010/teapot || fail 'stopping the mock server'
 click 1028 159   # Runs the Shop folder
 wait_for ends 'GET /teapot", "POST /users", "GET /users' || fail 'running a folder'
 sleep .4; shot run
-click 900 294; shot run-open; click 700 66; key Return; sleep .5   # Opens one from the list and sends it
+click 900 259; shot run-open; click 700 66; key Return; sleep .5   # Opens one from the list and sends it
 
 pick "$here/bruno/opencollection.yml" bruno Ward/Ping.http
 wait_for grep -q 'token=abc' "$box/.Local.secrets" && ! grep -q abc "$box/Local.env" && grep -q 'GET {{host}}/ping' "$box/Ward/Ping.http" || fail 'importing from Bruno'

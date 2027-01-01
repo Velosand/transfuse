@@ -96,6 +96,15 @@ assert "{{who}} has no value" in use("send_saved_request", name="Chain/2 use")[1
 use("send_saved_request", name="Chain/1 in")
 assert '"/id/2"' in use("send_saved_request", name="Chain/2 use")[1]
 assert "{{who}}" in use("get_request", name="Chain/2 use")[1]
+# Scripts that the user turned on can leave out a request and choose the next one.
+os.mkdir(os.path.join(box, "Flow"))
+for name, part, code in [("1 a", "after", "pm.execution.setNextRequest('3 c')"), ("2 b", "after", ""), ("3 c", "before", "pm.execution.skipRequest()"), ("4 d", "after", "pm.execution.setNextRequest(null)"), ("5 e", "after", "")]:
+    with open(os.path.join(box, "Flow", name + ".http"), "w", newline="") as f:
+        f.write(f"GET {{{{host}}}}/users\n# @{part}\n# | {code}\n\n")
+with open(os.path.join(box, ".scripts"), "w", newline="") as f:
+    f.write(box + "\non Flow\n")
+bad, text = use("run_folder", folder="Flow")
+assert not bad and text.startswith("Sent 2 of 5") and "Skipped by its script." in text and "A script ended the run." in text and "2 b" not in text and "5 e" not in text, text
 # Only the user can send a file.
 own = os.path.join(box, "Users.http")
 for body, head in [("a=@" + own, {"Content-Type": "multipart/form-data"}), ("# a=@" + own, {"content-type": "Multipart/Form-Data"}), ("< " + own, {})]:

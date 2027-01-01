@@ -773,8 +773,7 @@ test "a folder runs once for each row of a file" {
         tell(mut r.s, .Run("A"))
         r.w.invalidate()
         r.frame()
-        // The file is chosen under the line that says what is sent.
-        r.click(900.0, 196.0)
+        assert r.press(root_id().child("main").child("panes").child("answer").child("run").child("data").child("choose"))
         assert r.s.choosing == .Some(.Data)
         r.s.wants = .Some(.Data)
         // Opening a request in the meantime changes nothing.
@@ -1231,7 +1230,7 @@ test "an example is kept from a reply, typed, and served by a mock server" {
         tell(mut r.s, .Run("R"))
         r.w.invalidate()
         r.frame()
-        r.click(1144.0, 232.0)
+        assert r.press(root_id().child("main").child("panes").child("answer").child("run").child("mock").child("start"))
         assert r.s.mock.want == .Some("R")
         r.s.mock.want = .None
         r.s.mock.dir = "R"

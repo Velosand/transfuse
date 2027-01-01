@@ -23,6 +23,20 @@ test "a list says the order, and what cleans up last" {
     }
 }
 
+test "a list can be read with a line that is wrong" {
+    let list: Vec<Saved> = [Saved { name: "Shop/In", request: Request {} }]
+    let (all, notes, wrong) = read_list("# one\n\nNope\nshop/in cleanup\n# two\n", list)
+    assert all.len() == 1 && all[0].name == "Shop/In" && all[0].cleanup && notes == ["# one", "# two"] && wrong == "line 3: there is no request named Nope."
+    assert number_in(" ", 1, 9) == .Some(1) && number_in("9", 1, 9) == .Some(9) && number_in("10", 1, 9) is .None && number_in("0", 1, 9) is .None
+}
+
+test "a name leads to the next request with it" {
+    let names: Vec<str> = ["A/x", "A/y", "B/x", "A/B/y", "A/x"]
+    let all: Vec<(u64, str, u64)> = [(0, "A/y", 1), (0, "y", 1), (2, "x", 2), (2, "y", 3), (3, "x", 4), (1, "x", 4), (4, "a/X", 0), (2, "A/x", 4)]
+    for (at, want, to) in all { assert jump_to(names, at, want) == .Some(to) }
+    assert jump_to(names, 0, "z") is .None
+}
+
 test "a report can hold any name" {
     let done: Vec<Ran> = [Ran { name: "A<b> & \"c\"", well: true, shown: "200", method: "GET", micros: 1_234_567 }, Ran { name: "D", shown: "---", method: "GET", more: "no\u{1b}reply" }, Ran { name: "E", more: "Not sent." }]
     let text = junit("Shop", done, 1, 1, false)

@@ -35,13 +35,46 @@ pub fn with_check(headers: str, i: u64, text: Option<str>) -> str {
     std.text.join(out, "\n")
 }
 
+/// What a value in a reply can be, as people write it.
+priv const VALUE_KINDS: [str; 7] = ["a number", "a string", "text", "a boolean", "a list", "an array", "an object"]
+
+priv fn is_kind_word(text: str) -> bool { for k in VALUE_KINDS { if k == text { return true } }; false }
+
+priv fn is_kind(v: std.json.Value, want: str) -> bool {
+    match want {
+        "a string" | "text" => v.as_str() is .Some(_)
+        "a list" | "an array" => v.is_array()
+        "an object" => v is .Object { .. }
+        "a boolean" => v.encode() == "true" || v.encode() == "false"
+        _ => !v.is_null() && !v.is_array() && !(v is .Object { .. }) && v.as_str() is .None && v.encode() != "true" && v.encode() != "false"
+    }
+}
+
+/// The values of `200, "a, b", 404`.
+priv fn choices_of(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let one = ""
+    let quoted = false
+    for c in text.chars() {
+        if c == '"' { quoted = !quoted }
+        if c == ',' && !quoted { out.push(bare_text(one)); one = "" } else { one.push(std.text.from_scalar(c)) }
+    }
+    out.push(bare_text(one))
+    out
+}
+
+priv fn bare_text(text: str) -> str {
+    let t = text.trim()
+    if t.len() > 1 && t.starts_with("\"") && t.ends_with("\"") { t[1..t.len() - 1].clone() } else { t.clone() }
+}
+
 /// What a check looks at, how it compares that, and with what.
 pub fn read_check(text: str) -> Option<(str, str, str)> {
     let t = text.trim()
     let first = t.len()
     let how = ""
     // The first of these words counts, so the value can have them too. `is not` comes before `is`.
-    for word in ["is not", "is", "contains", "above", "below"] {
+    for word in ["is not", "is", "does not contain", "contains", "has", "above", "below"] {
         if (try t.find(" $word ")) is .Ok(i) && i < first { first = i; how = word.clone() }
     }
     let want = ""
@@ -52,7 +85,18 @@ pub fn read_check(text: str) -> Option<(str, str, str)> {
     } else {
         want = t[first + how.len() + 2..t.len()].trim().clone()
         if how == "is" && want == "missing" { how = "missing" }
-        if want.len() > 1 && want.starts_with("\"") && want.ends_with("\"") { want = want[1..want.len() - 1].clone() } else if want.is_empty() { return .None }
+        if how == "has" {
+            let cut = if want.ends_with(" items") { 6 } else if want.ends_with(" item") { 5 } else { return .None }
+            want = want[0..want.len() - cut].trim().clone()
+        }
+        // In quotes, these words are text like any other.
+        if (how == "is" || how == "is not") && (want == "empty" || want.starts_with("one of ") || is_kind_word(want)) {
+            let word = if want.starts_with("one of ") { "one of" } else if want == "empty" { "empty" } else { "a" }
+            want = if word == "one of" { want[7..want.len()].trim().clone() } else { want }
+            return if t[0..first].trim().is_empty() { .None } else { .Some((t[0..first].trim().clone(), "$how $word", want)) }
+        }
+        if want.is_empty() { return .None }
+        want = bare_text(want)
     }
     let what = t[0..first].trim().clone()
     if what.is_empty() { .None } else { .Some((what, how, want)) }
@@ -92,19 +136,35 @@ priv fn what_is_wrong(check: str, r: Reply, read: Option<std.json.Value>) -> str
     let open = left_in(want)
     if !open.is_empty() { return "{{${open[0]}}} has no value." }
     let got: Option<str> = .None
+    // The value itself, if it is in the JSON.
+    let value: std.json.Value = .Null
     if what == "status" { got = .Some("${r.status}") }
     else if what == "time" { got = .Some("${r.micros / 1000}") }
     else if what == "body" { got = .Some(std.text.from_utf8_lossy(r.body)) }
     else if header_of(what) is .Some(name) { let value = r.header(name); if !value.is_empty() { got = .Some(value) } }
-    else if read is .Some(v) { got = dig(v, what) }
+    else if read is .Some(v) { got = dig(v, what); value = dig_value(v, what) ?? .Null }
     else { return "The reply isn't JSON." }
-    let .Some(got) = got else { return if how == "missing" || how == "is not" || (how == "is" && want == "null") { "" } else { "It isn't there." } }
+    let .Some(got) = got else { return if how == "missing" || how.starts_with("is not") || how == "does not contain" || (how == "is" && want == "null") { "" } else { "It isn't there." } }
     let good = match how {
         "exists" => true
         "missing" => false
         "is" => got == want
         "is not" => got != want
         "contains" => got.contains(want)
+        "does not contain" => !got.contains(want)
+        "is one of" => choices_of(want).contains(got)
+        "is not one of" => !choices_of(want).contains(got)
+        "is empty" | "is not empty" => (got.trim().is_empty() || got == "[]" || got == "{}") == (how == "is empty")
+        "is a" | "is not a" => (if value.is_null() { want == (if what == "status" || what == "time" { "a number" } else { "text" }) || (want == "a string" && what != "status" && what != "time") } else { is_kind(value, want) }) == (how == "is a")
+        "has" => {
+            let n: Option<u64> = try std.num.parse_u64(want)
+            let .Some(n) = n else { return "$want isn't a number." }
+            if !value.is_array() { return "It isn't a list." }
+            let have: u64 = 0
+            while value.at_view(have) is .Some(_) { have += 1 }
+            if have != n { return "It has $have." }
+            true
+        }
         _ => {
             let a: Option<f64> = try std.num.parse_f64(got.trim())
             let b: Option<f64> = try std.num.parse_f64(want)

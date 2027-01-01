@@ -98,7 +98,31 @@ pub fn Carry.start(mut c: Carry) {
     c.local = Map.new<str, str>()
     c.log = []
     c.early = []
+    c.skipped = false
+    c.next = .None
 }
+
+/// Where a run goes on: the place of the request in `names` that a script chose, or nothing if there is none.
+/// A script of Postman only knows the last part of the name. The next one with it counts, and after the last comes the first.
+pub fn jump_to(names: Vec<str>, at: u64, want: str) -> Option<u64> {
+    let n = names.len()
+    let dir = split_name(names[at]).0
+    let clean = file_name(want)
+    for how in 0..3 {
+        for k in 0..n {
+            let i = (at + 1 + k) % n
+            let (near, leaf) = split_name(names[i])
+            if if how == 0 { same_name(names[i], want) } else { same_name(leaf, clean) && (how == 2 || near == dir) } { return .Some(i) }
+        }
+    }
+    .None
+}
+
+/// How often scripts can change the order in one run, so that a mistake doesn't send requests for ever.
+pub const JUMPS_MAX: u64 = 1000
+pub const SKIPPED: str = "Skipped by its script."
+pub const TOO_MANY: str = "The scripts changed the order 1,000 times, so the run was stopped."
+pub fn no_jump(want: str) -> str { "A script chose $want as the next request, but the run has none with that name. It was stopped." }
 
 /// The values from replies and scripts, and the ones that are only for this request.
 pub fn Carry.all_vals(c: Carry) -> Map<str, str> {
@@ -124,6 +148,7 @@ pub fn Carry.before(mut c: Carry, folder: str, name: str, r: Request) -> Result<
 pub fn Carry.before_done(mut c: Carry, folder: str, name: str, r: Request, done: Played) -> Result<Request, str> needs { std.sys.Fs } {
     let out = c.played(folder, name, done)?
     c.early = c.tests(folder, name, out)
+    if c.skipped { return .Err("The script of this request skips it.") }
     let why = text_of(out, "error")
     if !why.is_empty() { return .Err(without_secrets(why, values_for(folder, name, c.env), c.all_vals())) }
     let new = member(out, "request")
@@ -203,6 +228,8 @@ priv fn Carry.played(mut c: Carry, folder: str, name: str, done: Played) -> Resu
     c.local = Map.new<str, str>()
     if member(out, "local") is .Object { keys, values } { for i in 0..keys.len() { c.local.insert(keys[i].clone(), values[i].as_str() ?? "") } }
     i = 0
+    if member(out, "skip").encode() == "true" { c.skipped = true }
+    if member(out, "next").as_str() is .Some(name) { c.next = .Some(name) }
     while member(out, "log").at_view(i) is .Some(v) { c.log.push(v.as_str() ?? ""); i += 1 }
     .Ok(out)
 }

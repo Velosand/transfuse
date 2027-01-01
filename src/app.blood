@@ -6,7 +6,7 @@ pub enum Which { Query, Headers, Body, Auth, Vars, Reply, ReplyHead, Sent, Rows,
 
 /// The lists that open under a button.
 @derive(Copy, Eq)
-pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op, Call, More, FolderAuth, FolderGrant }
+pub enum Pick { Method, Env, Scope, Auth, Grant, Shape, Op, Call, More, FolderAuth, FolderGrant, List }
 
 /// A line between two parts of the window: after the list, or after the request.
 @derive(Copy, Eq)
@@ -20,8 +20,8 @@ pub enum Want {
     Reply(u64)
     /// The file or the key of a client certificate, by its place in the list.
     Cert(u64), Key(u64)
-    /// The rows of a run.
-    Data
+    /// The rows of a run, and where to save its results.
+    Data, Report
     /// A .proto file with the methods of a gRPC server.
     Proto
     /// Where to save a backup, and which one to restore.
@@ -105,6 +105,18 @@ pub enum Msg {
     Rule { i: u64, rule: Option<transfuse.Rule> }
     /// Moves the passwords and tokens that were typed here to a private file, or lets them stay.
     KeepPrivate
+    /// The runner: all requests or a list, what is ticked, the order, what goes last, and how to run.
+    Runner
+    RunTick(Option<u64>)
+    RunDrag { from_: u64, to: u64, end: bool }
+    RunLast(u64)
+    RunTimes(str)
+    RunDelay(str)
+    RunBail
+    RunChange
+    ListName(str)
+    SaveList
+    DropList
     /// Which version of a file to keep when another program changed it too.
     KeepMine
     TakeFile
@@ -256,45 +268,6 @@ priv const SHELF_MAX: u64 = 8_000_000
 
 priv fn Shelved.size(x: Shelved) -> u64 { x.reply.text.len() + x.reply_head.text.len() + x.sent.text.len() + if x.raw is .Some(raw) { raw.len() } else { 0 } }
 
-/// One request of a run, and how it went. `status` is 0 if there was no reply.
-pub struct Step { name: str, method: str, status: i64 = 0, micros: i64 = 0, error: str = "", well: bool = false }
-
-/// Every request in a folder, sent one after another. `at` is the next one. Without a folder there is no run.
-/// With a data file, that happens once for each of its `rows`. `steps` is then about the row at `row`, and `log` has the ones before it.
-pub struct Run {
-    dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false
-    /// How many requests were sent in all, and how many of them failed.
-    sent: u64 = 0, bad: u64 = 0
-    file: str = "", rows: Vec<Vec<transfuse.Pair>> = [], row: u64 = 0, trouble: str = ""
-    log: transfuse.Code = transfuse.Code { lang: "run", editable: false }
-    /// The values for the row. The ones it saves from replies are gone after it.
-    carry: transfuse.Carry = transfuse.Carry {}
-}
-
-/// The same run from the start.
-priv fn Run.again(r: Run) -> Run {
-    let steps: Vec<Step> = []
-    for p in r.steps { steps.push(Step { name: p.name.clone(), method: p.method.clone() }) }
-    Run { dir: r.dir.clone(), steps, file: r.file.clone(), rows: r.rows.clone() }
-}
-
-/// Notes how a row went, and gets the next one ready.
-priv fn Run.end_row(mut r: Run) {
-    let bad = ""
-    let count: u64 = 0
-    for p in r.steps {
-        if p.well { continue }
-        count += 1
-        bad.push("\n    ${if p.status == 0 { "Error" } else { "${p.status}" }}  ${p.method}  ${p.name}${if p.error.is_empty() { "" } else { "  ${p.error.replace("\n", " ")}" }}")
-    }
-    r.log.add_line("Row ${r.row + 1}: ${if count == 0 { "${r.steps.len()} sent" } else { "$count of ${r.steps.len()} failed" }}$bad", LOG_MAX)
-    if r.row + 1 == r.rows.len() { return }
-    r.row += 1
-    r.at = 0
-    r.on = true
-    for i in 0..r.steps.len() { r.steps[i].status = 0; r.steps[i].micros = 0; r.steps[i].error = ""; r.steps[i].well = false }
-}
-
 /// The mock server. `main` takes `want` and `stop` from here. Without a folder there is none.
 pub struct Served {
     dir: str = "", port: u64 = 0, want: Option<str> = .None, stop: bool = false, trouble: str = ""
@@ -350,6 +323,8 @@ pub struct App {
     vars: transfuse.Code = transfuse.Code { lang: "vars" }
     env_name: str = ""
     vars_dirty: bool = false
+    /// The names of the saved lists for the runner.
+    lists: Vec<str> = []
     /// The file with these values as it was when the app last read or wrote it.
     vars_was: str = ""
     /// Another program changed the file of the open request, or of the values on show, and something was typed here too.
@@ -1035,6 +1010,7 @@ pub fn App.options(s: App, pick: Pick) -> (Vec<str>, u64) {
     let now: u64 = 0
     match pick {
         .Method => { for m in transfuse.METHODS { out.push(m.clone()) }; now = s.method }
+        .List => { out.push(ALL.clone()); for l in s.lists { if l == s.run.list { now = out.len() }; out.push(l.clone()) } }
         .Env => {
             out.push("No environment")
             for e in s.envs { if e == s.env { now = out.len() }; out.push(e.clone()) }
@@ -1267,7 +1243,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
     let catching = s.catching
     if !(msg is .Autosave || msg is .Near(_)) { s.catching = .None; s.refused = "" }
     // These show something behind the settings.
-    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Import { s.settings = false; s.sharing = .None; s.about = .None }
+    if msg is .New || msg is .NewIn(_) || msg is .Open(_) || msg is .Again(_) || msg is .Send || msg is .Run(_) || msg is .Runner || msg is .Import { s.settings = false; s.sharing = .None; s.about = .None }
     match move msg {
         .Start => cmds.focus(url_id())
         .Updates(on) => {
@@ -1608,6 +1584,7 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
                 let all = s.scopes()
                 if i < all.len() { s.read_vars(all[i].0) }
             }
+            .List => s.open_list(if i == 0 || i > s.lists.len() { "" } else { s.lists[i - 1].clone() })
             .Env => {
                 let old = s.env.clone()
                 let want = if i == 0 || i > s.envs.len() { "" } else { s.envs[i - 1].clone() }
@@ -1663,20 +1640,36 @@ pub fn App.update(mut s: App, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std
         .Run(dir) => {
             let _ = s.store()
             s.stop()
-            let steps: Vec<Step> = []
-            for name in transfuse.in_folder(s.saved, dir, false) { for item in s.saved { if item.name == name { steps.push(Step { name: name.clone(), method: item.request.method.clone() }) } } }
-            s.run = Run { dir, steps }
+            s.open_run(dir)
         }
+        .Runner => { let _ = s.store(); s.stop(); s.open_list("") }
+        .RunTick(i) => if !s.run.on {
+            s.run.said = ""
+            if i is .Some(i) { if i < s.run.steps.len() { s.run.steps[i].on = !s.run.steps[i].on } } else {
+                let all = s.run.ticked() < s.run.steps.len()
+                for k in 0..s.run.steps.len() { s.run.steps[k].on = all }
+            }
+        }
+        .RunDrag { from_, to, end } => if !s.run.on {
+            s.run.drag = if end { .None } else { .Some((from_, to)) }
+            if end && from_ != to { s.run.said = ""; s.run.shift(from_, to) }
+        }
+        .RunLast(i) => if !s.run.on && i < s.run.steps.len() { s.run.said = ""; s.run.steps[i].cleanup = !s.run.steps[i].cleanup; s.run.sort() }
+        .RunTimes(t) => s.run.times = move t
+        .RunDelay(t) => s.run.delay = move t
+        .RunBail => s.run.bail = !s.run.bail
+        .ListName(t) => { s.run.title = move t; s.run.said = ""; s.run.sure = false }
+        .SaveList => s.save_list()
+        .DropList => s.drop_list()
         .StartRun => {
             // A file that can't be used doesn't mean a run without one.
-            if !s.run.trouble.is_empty() { return }
+            if !s.run.wrong().is_empty() { return }
             let _ = s.store()
             s.stop()
-            s.run = s.run.again()
-            s.run.log.follow = true
-            s.run.on = !s.run.steps.is_empty()
+            s.start_run()
         }
         .CloseRun => { s.stop(); s.run = Run {} }
+        .RunChange => s.run = s.run.again()
         .DropData => { s.run = s.run.again(); s.run.rows = []; s.run.file = "" }
         .ShareFolder(dir) => { if s.store() { s.share_page(dir, "") } }
         .ShareOpen => if s.store() && s.open is .Some(i) { let name = s.saved[i].name.clone(); s.share_page(transfuse.split_name(name).0, name) }
@@ -2105,16 +2098,8 @@ priv fn App.judge(mut s: App, r: transfuse.Reply) {
 priv fn App.settle(mut s: App, r: transfuse.Reply) {
     let rowed = s.run.on && !s.run.rows.is_empty()
     if s.run.on {
-        let i = s.run.at
-        s.run.steps[i].status = r.status
-        s.run.steps[i].micros = r.micros
-        s.run.steps[i].error = if r.status == 0 { r.error.clone() } else { std.text.join(if rowed { s.run.carry.miss } else { s.carry.miss }, " ") }
-        s.run.steps[i].well = if rowed { s.run.carry.well(r.status) } else { s.carry.well(r.status) }
-        if !s.run.steps[i].well { s.run.bad += 1 }
-        s.run.sent += 1
-        s.run.at += 1
-        s.run.on = s.run.at < s.run.steps.len()
-        if rowed && !s.run.on { s.run.end_row() }
+        let c = if rowed { s.run.carry.clone() } else { s.carry.clone() }
+        s.run.went(.Some(r.clone()), c)
         return
     }
     s.imported = false
@@ -2727,6 +2712,7 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { tran
         .Folder => ("Choose a folder for your requests", "")
         .Backup => ("Save a backup", transfuse.backup_name("Transfuse backup", s.now))
         .Reply(_) => ("Save the reply", transfuse.reply_name(sent, transfuse.Reply { head: s.reply_head.text.clone() }.header("content-type")))
+        .Report => ("Save the results, as .xml or .json", "${transfuse.file_name(s.run.dir)}.xml")
         .Import => ("Import a collection or an OpenAPI file", "")
         .Share => ("Save the file to share", "${if s.sharing is .Some(x) { x.title() } else { "Requests" }}.postman_collection.json")
         _ => ("Choose a file", "")
@@ -2751,23 +2737,25 @@ fn choose(mut s: App, mut picker: Option<transfuse.Picker>) -> bool needs { tran
 
 /// Uses the path from the file dialog.
 priv fn App.chose(mut s: App, path: str) needs { transfuse.Keys, std.sys.Fs } {
-    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Share) { s.save_share(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
+    if s.wants == .Some(.Import) { s.import_file(path) } else if s.wants is .Some(.Reply(n)) { s.save_reply(n, path) } else if s.wants == .Some(.Backup) { s.save_backup(path) } else if s.wants == .Some(.Report) { s.save_report(path) } else if s.wants == .Some(.Share) { s.save_share(path) } else if s.wants == .Some(.Restore) { s.look_back(path) } else if s.wants == .Some(.Folder) { s.move_to(transfuse.folder_picked(path)) } else { s.picked(path) }
 }
 
 /// Gets the next request of a run ready to go. One that can't be sent only counts as failed.
 fn App.step(mut s: App) needs { std.sys.Fs } {
     if s.sending || !s.run.on { return }
     let rowed = !s.run.rows.is_empty()
-    if rowed && (s.run.at == 0 || s.run.carry.env != s.env) { s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]); s.run.carry.row_at = s.run.row; s.run.carry.rows = s.run.rows.len() }
+    if rowed && (s.run.fresh || s.run.carry.env != s.env) { s.run.fresh = false; s.carry.under(s.env); s.run.carry = s.carry.with_row(s.run.rows[s.run.row]); s.run.carry.row_at = s.run.row; s.run.carry.rows = s.run.rows.len() }
     let name = s.run.steps[s.run.at].name.clone()
     let found: Option<transfuse.Request> = .None
     for item in s.saved { if item.name == name { found = .Some(item.request.clone()) } }
+    // What a script said about the one before is over.
+    if rowed { s.run.carry.start() } else { s.carry.start() }
     let .Some(r) = found else { s.arrived(transfuse.Reply { error: "It was renamed or deleted" }); return }
     // Many rows would push everything else out of the history.
     s.now_past = if rowed { .None } else { .Some(transfuse.Sent.of(name, r)) }
     s.carry.under(s.env)
     s.asking = .Some(transfuse.Saved { name: name.clone(), request: r.clone() })
-    let waits = if rowed { s.run.carry.start(); s.run.carry.waits(s.folder, name, r) } else { s.carry.start(); s.carry.waits(s.folder, name, r) }
+    let waits = if rowed { s.run.carry.waits(s.folder, name, r) } else { s.carry.waits(s.folder, name, r) }
     if waits { s.due = .Some((name, move r)); s.acting = false; s.sending = true } else { s.ready_step(name, r) }
 }
 
@@ -2855,6 +2843,11 @@ priv fn App.acted(mut s: App, done: transfuse.Played) needs { std.sys.Fs } {
     if std.mem.replace(mut s.due, .None) is .Some((name, r)) {
         match if rowed { s.run.carry.before_done(s.folder, name, r, done) } else { s.carry.before_done(s.folder, name, r, done) } {
             .Ok(r) => if s.run.on { s.ready_step(name, r) } else { s.ready(name, r) }
+            .Err(_) if s.run.on && (if rowed { s.run.carry.skipped } else { s.carry.skipped }) => {
+                s.sending = false
+                let c = if rowed { s.run.carry.clone() } else { s.carry.clone() }
+                s.run.went(.None, c)
+            }
             .Err(why) => s.arrived(transfuse.Reply { error: "Not sent. $why" })
         }
         return
@@ -2874,9 +2867,10 @@ fn exchange(mut s: App, mut wire: Option<transfuse.Wire>, mut sign: Option<trans
     if wire is .None && s.wipe is .Some(on) { let _ = transfuse.clear_cookies(s.folder, on); s.wipe = .None }
     if std.mem.replace(mut s.redo, false) && s.reply_again() is .Some(r) { r.decode(); s.put_again(r); return true }
     // Only what a run did since the last look is new.
-    let before = s.run.sent
+    let before = s.run.done.len()
+    if s.run.on && !s.sending && !s.run.rested() { return false }
     s.step()
-    if s.run.sent != before { return true }
+    if s.run.done.len() != before { return true }
     // Its scripts run first, see `perform`. An older request is over.
     if s.due is .Some(_) || s.late is .Some(_) {
         if std.mem.replace(mut wire, .None) is .Some(old) { transfuse.Wire.drop(move old) }

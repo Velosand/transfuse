@@ -340,6 +340,24 @@ test "scripts are typed in their tab and run in the window" {
         tell(mut s, .StartRun)
         finish(mut s)
         assert s.run.sent == 2 && s.run.bad == 1 && s.run.log.text.contains("Row 2: 1 of 1 failed\n    200  GET  R/1  Test failed: q.")
+        // A script can leave a request out, and choose the next one.
+        transfuse.save(dir, "R/1", transfuse.Request { url: "127.0.0.1:8765/x", after: "pm.execution.setNextRequest('3')" })?
+        transfuse.save(dir, "R/2", transfuse.Request { url: "127.0.0.1:8765/x" })?
+        transfuse.save(dir, "R/3", transfuse.Request { url: "127.0.0.1:8765/x", before: "pm.execution.skipRequest(); nope()" })?
+        transfuse.save(dir, "R/4", transfuse.Request { url: "127.0.0.1:8765/x" })?
+        s = App.start(dir)
+        s.carry.exe = .Some("build/transfuse")
+        tell(mut s, .Run("R"))
+        tell(mut s, .RunTimes("2"))
+        tell(mut s, .RunDelay("20"))
+        tell(mut s, .StartRun)
+        finish(mut s)
+        assert s.run.sent == 4 && s.run.bad == 0 && !s.run.steps[1].done && s.run.steps[2].skipped && s.run.done.len() == 6 && s.run.log.text == "Round 1: 2 sent\nRound 2: 2 sent"
+        // By itself, such a request says why it wasn't sent.
+        for i in 0..s.saved.len() { if s.saved[i].name == "R/3" { tell(mut s, .Open(i)) } }
+        tell(mut s, .Send)
+        finish(mut s)
+        assert s.result is .Some(r) && r.status == 0 && r.error == "Not sent. The script of this request skips it."
         // A renamed collection keeps what the user said, and one that comes in from elsewhere starts without it.
         tell(mut s, .About(.Some("R")))
         tell(mut s, .AboutName("T"))

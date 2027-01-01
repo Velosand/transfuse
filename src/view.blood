@@ -127,6 +127,7 @@ fn pick_id(pick: Pick) -> ui.Id {
     let main = root_id().child("main")
     match pick {
         .Method => main.child("top").child("ask").child("pick").child("method")
+        .List => main.child("panes").child("answer").child("run").child("list").child("pick").child("which")
         .Env => main.child("top").child("title").child("pick").child("env")
         .Auth => main.child("panes").child("ask").child("auth").child("kind").child("pick").child("which")
         .Grant => main.child("panes").child("ask").child("auth").child("grant").child("which")
@@ -451,6 +452,7 @@ priv fn side(s: App, mut v: ui.View<Msg>, w: f32) {
         v.row("more", ui.Box { h: .Fixed(24.0), gap: 6.0, align: .Center }) { mut v =>
             let look = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
             ui.kit.button(mut v, "past", if s.on_past { "Requests" } else { "History" }, look, p.kit, .History)
+            if !s.saved.is_empty() { ui.kit.button(mut v, "runner", "Runner", look, p.kit, .Runner) }
             v.space()
             ui.kit.button(mut v, "settings", "Settings", look, p.kit, .Settings)
         }
@@ -1307,51 +1309,84 @@ priv fn choice(p: Paint, mut v: ui.View<Msg>, key: str, name: str, about: str, m
     }
 }
 
-/// A run of a folder: what it will send, and then how each request went. A click opens a request.
+/// The runner: what it will send, and then how each request went. A click opens a request.
 priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
     let p = s.paint()
     let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-    let each = r.steps.len()
-    let rows = r.rows.len()
-    let total = each * std.num.max(rows, 1)
-    let fresh = r.sent == 0 && !r.on
+    let red = v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    let ghost = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }
+    let each = r.ticked()
+    let rounds = r.rounds()
+    let rows = if r.file.is_empty() { 0 } else { r.rows.len() }
+    let total = each * std.num.max(rounds, 1)
+    let fresh = r.done.is_empty() && !r.on
+    let many = r.rows.len() > 0 && !fresh
+    let serving = !s.mock.dir.is_empty() && s.mock.dir == r.dir
+    let calls = serving && fresh
+    let wrong = if r.on { "" } else { r.wrong() }
     v.col("run", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 8.0, style: v.style(ui.Style { pad: ui.Insets.xy(12.0, 8.0) }) }) { mut v =>
         v.row("head", ui.Box { h: .Fixed(30.0), gap: 8.0, align: .Center }) { mut v =>
             let line = if s.browsing { "Sign in in your browser. The run goes on after that." }
-                else if fresh { "Sends ${if total == 1 { "1 request" } else { "$total requests" }} in ${r.dir}${if rows > 0 { ": $each for each of $rows rows" } else { ", one after another" }}" }
-                else { "${if rows > 0 { "Row ${r.row + 1} of $rows" } else { r.dir.clone() }}: ${r.sent} of $total sent, ${r.bad} failed" }
+                else if fresh && each == 0 { "Tick the requests to send" }
+                else if fresh { "Sends ${if total == 1 { "1 request" } else { "$total requests" }}${if r.wide { "" } else { " in ${r.dir}" }}${if rows > 0 { ": $each for each of $rows rows" } else if total == 1 { "" } else { ", one after another" }}" }
+                else { "${if many { "${if r.file.is_empty() { "Round" } else { "Row" }} ${r.row + 1} of ${r.rows.len()}" } else { r.dir.clone() }}: ${r.sent} of $total sent, ${r.bad} failed" }
             v.text_box("line", line, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(13.0, ui.FACE_MEDIUM) }))
             if r.on { ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, p.kit, .Cancel) } else {
-                if r.trouble.is_empty() { primary(p, mut v, "start", if r.sent == 0 { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .StartRun) }
-                ui.kit.button(mut v, "share", "Share", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .ShareFolder(r.dir.clone()))
-                ui.kit.button(mut v, "close", "Close", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CloseRun)
+                if wrong.is_empty() && each > 0 { primary(p, mut v, "start", if fresh { "Run" } else { "Run again" }, ui.kit.ButtonStyle { kind: .Primary, size: .Sm }, .StartRun) }
+                if !r.wide { ui.kit.button(mut v, "share", "Share", ghost, p.kit, .ShareFolder(r.dir.clone())) }
+                ui.kit.button(mut v, "close", "Close", ghost, p.kit, .CloseRun)
             }
         }
-        if !r.on {
+        if !fresh && !r.on {
+            v.row("after", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                ui.kit.button(mut v, "report", "Save results", ui.kit.ButtonStyle { size: .Sm }, p.kit, .PickFile(.Report))
+                ui.kit.button(mut v, "change", "Change the run", ghost, p.kit, .RunChange)
+                v.text_box("said", r.said, .Fill, .Fixed(17.0), quiet)
+            }
+        }
+        if fresh && !calls {
+            if r.wide && !s.lists.is_empty() {
+                v.row("list", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v => v.col("pick", ui.Box { w: .Fill, h: .Hug }) { mut v => picker(s, mut v, "which", .List, 28.0) } }
+            }
+            v.row("how", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                if r.file.is_empty() {
+                    v.text_box("times", "Times", .Hug, .Fixed(17.0), quiet)
+                    v.col("often", ui.Box { w: .Fixed(52.0), h: .Hug }) { mut v => v.field("times", "1", r.times, small_field(p, mut v, r.times.is_empty()), { move t => Msg.RunTimes(move t) }) }
+                }
+                v.text_box("pause", "Pause in ms", .Hug, .Fixed(17.0), quiet)
+                v.col("wait", ui.Box { w: .Fixed(60.0), h: .Hug }) { mut v => v.field("delay", "0", r.delay, small_field(p, mut v, r.delay.is_empty()), { move t => Msg.RunDelay(move t) }) }
+            }
+            ui.kit.checkbox(mut v, "bail", "Stop after a request that fails", if r.bail { .Checked } else { .Unchecked }, .RunBail, p.kit)
+        }
+        if fresh {
             v.row("data", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
                 file_button(p, mut v, r.file, "Choose a CSV or JSON file, to run once for each row", .PickFile(.Data))
-                if !r.file.is_empty() { ui.kit.button(mut v, "drop", "Remove", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .DropData) }
+                if !r.file.is_empty() { ui.kit.button(mut v, "drop", "Remove", ghost, p.kit, .DropData) }
             }
-            if !r.trouble.is_empty() { v.text("trouble", r.trouble, v.style(ui.Style { color: .Some(rgb(p.red)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })) }
+            if !wrong.is_empty() { v.text_box("trouble", wrong, .Fill, .Fixed(18.0), red) }
         }
-        let serving = !s.mock.dir.is_empty() && s.mock.dir == r.dir
-        if !r.on {
+        if fresh && !r.wide {
             v.row("mock", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
                 let have: u64 = 0
-                for i in 0..each { for item in s.saved { if item.name == r.steps[i].name && item.request.example is .Some(_) { have += 1 } } }
-                let line = if serving { "Mock server on http://localhost:${s.mock.port}" } else if !s.mock.trouble.is_empty() { s.mock.trouble.clone() } else { "Mock server: $have of $each requests have an example" }
+                for step in r.steps { for item in s.saved { if item.name == step.name && item.request.example is .Some(_) { have += 1 } } }
+                let line = if serving { "Mock server on http://localhost:${s.mock.port}" } else if !s.mock.trouble.is_empty() { s.mock.trouble.clone() } else { "Mock server: $have of ${r.steps.len()} requests have an example" }
                 let ink = if serving { p.green } else if !s.mock.trouble.is_empty() { p.red } else { p.quiet }
                 v.text_box("line", line, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(ink)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) }))
                 if serving {
-                    ui.kit.button(mut v, "copy", "Copy", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .CopyMock)
+                    ui.kit.button(mut v, "copy", "Copy", ghost, p.kit, .CopyMock)
                     ui.kit.button(mut v, "stop", "Stop", ui.kit.ButtonStyle { size: .Sm }, p.kit, .StopMock)
                 } else { ui.kit.button(mut v, "start", "Start", ui.kit.ButtonStyle { size: .Sm }, p.kit, .StartMock(r.dir.clone())) }
             }
         }
-        if serving && fresh {
+        if calls {
             // What it answered. It draws only what is in view.
             if s.mock.log.text.is_empty() { v.text("none", "Send requests to that address from your app. They are listed here.", quiet) }
-            else { pane(p, mut v, "code", s.mock.log, .Mock, w - 24.0, h - 16.0 - 38.0 - 36.0 - 36.0 - (if r.trouble.is_empty() { 0.0 } else { 26.0 }), s.mono()) }
+            else { pane(p, mut v, "code", s.mock.log, .Mock, w - 24.0, h - 16.0 - 38.0 - 36.0 - 36.0 - (if wrong.is_empty() { 0.0 } else { 26.0 }), s.mono()) }
+            return
+        }
+        if many {
+            // The rows that are done. It draws only what is in view.
+            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 36.0 }), s.mono())
             return
         }
         if fresh {
@@ -1360,31 +1395,68 @@ priv fn run(s: App, r: Run, mut v: ui.View<Msg>, w: f32, h: f32) {
                 for c in r.rows[0] { names.push("{{${c.name}}}") }
                 v.text_box("names", "The rows have ${std.text.join(names, ", ")}", .Fill, .Fixed(17.0), quiet)
             }
-            v.text_box("env", if s.env.is_empty() { "No environment is in use." } else { "With the ${s.env} environment." }, .Fill, .Fixed(17.0), quiet)
+            v.row("env", ui.Box { h: .Fixed(18.0), gap: 8.0, align: .Center }) { mut v =>
+                v.text_box("name", if s.env.is_empty() { "No environment is in use." } else { "With the ${s.env} environment." }, .Fill, .Fixed(17.0), quiet)
+                if !r.steps.is_empty() { link(p, mut v, "all", if each == r.steps.len() { "Tick none" } else { "Tick all" }, .RunTick(.None)) }
+            }
         }
-        if rows > 0 && !fresh {
-            // The rows that are done. It draws only what is in view.
-            pane(p, mut v, "code", r.log, .Rows, w - 24.0, h - 16.0 - 38.0 - (if r.on { 0.0 } else { 72.0 }), s.mono())
-            return
+        v.scroll("steps", ui.Box { h: .Fill, gap: STEP_GAP }) { mut v =>
+            for i in 0..r.steps.len() { if fresh || r.steps[i].on { step_row(s, mut v, i, r.steps[i], fresh, r.on && i == r.at) } }
         }
-        v.scroll("steps", ui.Box { h: .Fill, gap: 1.0 }) { mut v =>
-            for i in 0..each { step_row(s, mut v, i, r.steps[i], i < r.at, r.on && i == r.at) }
+        if fresh && !r.steps.is_empty() {
+            v.text_box("hint", if !r.said.is_empty() { r.said.clone() } else { "Drag the lines to change the order. Last is for cleaning up: it is sent at the end, also after a failure." }, .Fill, .Fixed(32.0), quiet)
+            v.row("keep", ui.Box { h: .Fixed(28.0), gap: 8.0, align: .Center }) { mut v =>
+                v.col("name", ui.Box { w: .Fill, h: .Hug }) { mut v => v.field("list", "Name, to save this as a list", r.title, small_field(p, mut v, r.title.is_empty()), { move t => Msg.ListName(move t) }) }
+                ui.kit.button(mut v, "save", "Save", ui.kit.ButtonStyle { size: .Sm }, p.kit, .SaveList)
+                if !r.list.is_empty() { ui.kit.button(mut v, "drop", if r.sure { "Really delete?" } else { "Delete list" }, ghost, p.kit, .DropList) }
+            }
         }
     }
 }
 
-priv fn step_row(s: App, mut v: ui.View<Msg>, i: u64, step: Step, done: bool, now: bool) {
+priv const STEP_H: f32 = 26.0
+priv const STEP_GAP: f32 = 1.0
+
+priv fn step_row(s: App, mut v: ui.View<Msg>, i: u64, step: Step, fresh: bool, now: bool) {
     let p = s.paint()
     let well = step.well
+    let done = step.done
     let mono = ui.Font.sized(11.0, ui.FACE_MONO)
-    v.row_ix(i, ui.Box { h: .Fixed(26.0), gap: 8.0, align: .Center, style: v.style(ui.Style { hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
+    let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
+    // Where it goes, and what goes there.
+    let (held, here) = if s.run.drag is .Some((a, b)) { (a == i, b == i && a != b) } else { (false, false) }
+    let count = s.run.steps.len()
+    v.row_ix(i, ui.Box { h: .Fixed(STEP_H), gap: 8.0, align: .Center, style: v.style(ui.Style { bg: if here { .Some(rgb(p.lit)) } else if held { .Some(rgb(p.edge)) } else { .None }, hover_bg: .Some(rgb(p.edge)), radius: 5.0, pad: ui.Insets.xy(8.0, 0.0) }) }) { mut v =>
         for k in 0..s.saved.len() { if s.saved[k].name == step.name { v.on_click(.Open(k)) } }
-        let mark = if now { "..." } else if !done { "" } else if step.status == 0 { "Error" } else { "${step.status}" }
-        v.text_box("mark", mark, .Fixed(38.0), .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(if well || !done { p.green } else { p.red })), font: mono }))
+        if fresh {
+            v.col("move", ui.Box { w: .Fixed(14.0), h: .Fill, style: v.style(ui.Style { pad: ui.Insets.xy(0.0, 5.0) }) }) { mut v =>
+                v.text_box("lines", "≡", .Fixed(14.0), .Fixed(16.0), quiet)
+                v.on_drag({ ev =>
+                    let rows = std.f32.round(ev.dy / (STEP_H + STEP_GAP))
+                    let to = std.num.max(std.num.min(i.to_f32() + rows, count.to_f32() - 1.0), 0.0).to_u64()
+                    match ev.kind {
+                        .Move => .Some(Msg.RunDrag { from_: i, to, end: false })
+                        .End => .Some(Msg.RunDrag { from_: i, to, end: true })
+                        .Cancel => .Some(Msg.RunDrag { from_: i, to: i, end: true })
+                        _ => .None
+                    }
+                })
+            }
+            v.col("on", ui.Box { w: .Fixed(18.0), h: .Hug }) { mut v => ui.kit.checkbox(mut v, "tick", "", if step.on { .Checked } else { .Unchecked }, .RunTick(.Some(i)), p.kit) }
+        } else {
+            let mark = if now { "..." } else if !done { "" } else if step.skipped { if well { "Skip" } else { "Error" } } else if step.status == 0 { "Error" } else { "${step.status}" }
+            v.text_box("mark", mark, .Fixed(38.0), .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(if step.skipped && well { p.quiet } else if well || !done { p.green } else { p.red })), font: mono }))
+        }
         v.text_box("method", step.method, .Fixed(50.0), .Fixed(15.0), v.style(ui.Style { color: .Some(rgb(method_ink(p, step.method))), font: mono }))
-        v.text_box("name", step.name, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(p.ink)), font: ui.Font.sized(12.5, ui.FACE_REGULAR) }))
-        let quiet = v.style(ui.Style { color: .Some(rgb(p.quiet)), font: ui.Font.sized(12.0, ui.FACE_REGULAR) })
-        if done { v.text_box("facts", if !step.error.is_empty() { step.error.clone() } else { transfuse.time_text(step.micros) }, if !step.error.is_empty() { .Fill } else { .Fixed(60.0) }, .Fixed(17.0), quiet) }
+        v.text_box("name", step.name, .Fill, .Fixed(17.0), v.style(ui.Style { color: .Some(rgb(if fresh && !step.on { p.quiet } else { p.ink })), font: ui.Font.sized(12.5, ui.FACE_REGULAR) }))
+        if fresh && step.on {
+            let look = v.style(ui.Style { color: .Some(rgb(if step.cleanup { p.ink } else { p.faint })), bg: .Some(if step.cleanup { rgb(p.lit) } else { ui.Color.clear() }), hover_bg: .Some(rgb(p.lit)), radius: 4.0, font: ui.Font.aligned(11.5, ui.FACE_MEDIUM, .Center), pad: ui.Insets.xy(0.0, 2.0) })
+            v.button_box("last", "Last", .Fixed(34.0), .Fixed(20.0), look, .RunLast(i))
+        }
+        if done {
+            let often = if step.times > 1 { "${step.times} times  " } else { "" }
+            v.text_box("facts", "$often${if !step.error.is_empty() { step.error.clone() } else { transfuse.time_text(step.micros) }}", if !step.error.is_empty() || step.times > 1 { .Fill } else { .Fixed(60.0) }, .Fixed(17.0), quiet)
+        }
     }
 }
 

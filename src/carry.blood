@@ -21,6 +21,8 @@ pub struct Carry {
     exe: Option<str> = .None
     /// The values that a script set for one request, what it wrote to the console, and the tests from before the request.
     local: Map<str, str> = Map.new<str, str>(), log: Vec<str> = [], early: Vec<Judged> = []
+    /// What a script wants of a run: that this request isn't sent, and which one comes next. An empty name ends the run.
+    skipped: bool = false, next: Option<str> = .None
     /// Whether scripts run without the user's word in the window, for `transfuse run --scripts`.
     any_script: bool = false
     /// The row of a data file, its place, and how many there are.
@@ -102,17 +104,22 @@ priv fn header_of(from_: str) -> Option<str> {
 
 /// The value at a path such as `users[0].id`, as text.
 priv fn dig(v: std.json.Value, path: str) -> Option<str> {
-    if path.is_empty() { return if v.is_null() { .None } else if v.as_str() is .Some(text) { .Some(text) } else { .Some(v.encode()) } }
+    let v = dig_value(v, path)?
+    if v.is_null() { .None } else if v.as_str() is .Some(text) { .Some(text) } else { .Some(v.encode()) }
+}
+
+priv fn dig_value(v: std.json.Value, path: str) -> Option<std.json.Value> {
+    if path.is_empty() { return .Some(v.clone()) }
     if path.starts_with("[") {
         let end = path.find("]") ?? 0
         if end == 0 { return .None }
         let i: Option<u64> = try std.num.parse_u64(path[1..end].trim())
         let rest = after_dot(path, end + 1)
-        return if v.at_view(i?) is .Some(item) { dig(item, rest) } else { .None }
+        return if v.at_view(i?) is .Some(item) { dig_value(item, rest) } else { .None }
     }
     let end = std.num.min(path.find(".") ?? path.len(), path.find("[") ?? path.len())
     let rest = after_dot(path, end)
-    if v.get_view(path[0..end].trim()) is .Some(item) { dig(item, rest) } else { .None }
+    if v.get_view(path[0..end].trim()) is .Some(item) { dig_value(item, rest) } else { .None }
 }
 
 /// The part of a JSON reply at a path, as JSON. `users[].name` has the name of every user.

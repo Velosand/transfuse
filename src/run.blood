@@ -15,6 +15,8 @@ pub const USAGE: str = """
     Options of run:
       --env NAME     the environment to use, instead of the one chosen in the window
       --data FILE    run once for each row of a CSV or JSON file
+      --times N      run N times
+      --delay MS     wait that many milliseconds between two requests
       --scripts      run the scripts of the requests, also ones that are off in the window
       --bail         stop after the first request that fails
       --report FILE  save the results, as .xml (JUnit) or .json
@@ -55,6 +57,8 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     let bail = false
     let scripts = false
     let report = ""
+    let times = ""
+    let delay = ""
     let i: u64 = 0
     while i < words.len() {
         let eq = if words[i].starts_with("--") { words[i].find("=") ?? words[i].len() } else { words[i].len() }
@@ -68,15 +72,18 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
         }
         if words[i] == "--scripts" && !mock { scripts = true; i += 1; continue }
         if words[i] == "--bail" && !mock { bail = true; i += 1; continue }
-        if word != "--env" && word != "--dir" && word != (if mock { "--port" } else { "--data" }) && (mock || word != "--report") { return wrong("There is no option $word.") }
+        if word != "--env" && word != "--dir" && word != (if mock { "--port" } else { "--data" }) && (mock || (word != "--report" && word != "--times" && word != "--delay")) { return wrong("There is no option $word.") }
         let value = words[i][std.num.min(eq + 1, words[i].len())..words[i].len()].clone()
         if eq == words[i].len() && i + 1 < words.len() { i += 1; value = words[i].clone() }
         if value.is_empty() { return wrong("$word needs a value.") }
-        match word { "--env" => env = .Some(value), "--data" => data = value, "--port" => port = value, "--report" => report = value, _ => folder = value }
+        match word { "--env" => env = .Some(value), "--data" => data = value, "--port" => port = value, "--report" => report = value, "--times" => times = value, "--delay" => delay = value, _ => folder = value }
         i += 1
     }
     if target.is_empty() { return wrong(if mock { "Say which folder to use." } else { "Say which folder or request to run." }) }
     if !report.is_empty() && !report.ends_with(".xml") && !report.ends_with(".json") { return wrong("The name of a report ends in .xml or .json.") }
+    let (rounds, pause) = (number_in(times, 1, ROUNDS_MAX), number_in(delay, 0, DELAY_MAX))
+    let (.Some(rounds), .Some(pause)) = (rounds, pause) else { return wrong(if rounds is .None { ROUNDS_WRONG } else { DELAY_WRONG }) }
+    if !times.is_empty() && !data.is_empty() { return wrong("Use --times or --data, not both.") }
     let there: Option<bool> = try std.sys.Fs.exists(folder)
     let loaded: Option<Vec<Saved>> = try load(folder)
     let .Some(list) = loaded else { return wrong("Could not read $folder.") }
@@ -103,6 +110,8 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
     if mock { return answer_all(folder, target, used, list, port) }
     let rows: Vec<Vec<Pair>> = [[]]
     if !data.is_empty() { match read_data(data) { .Ok(got) => rows = move got, .Err(why) => return wrong(why) } }
+    for _ in 1..rounds { rows.push([]) }
+    let each = if !data.is_empty() { "row " } else if rounds > 1 { "round " } else { "" }
 
     let first = Carry { env: used.clone(), exe: .Some(exe.clone()), any_script: scripts }
     let done: Vec<Ran> = []
@@ -114,15 +123,30 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
         carry.row_at = i
         carry.rows = rows.len()
         let over = stop
-        for k in 0..names.len() {
+        let jumps: u64 = 0
+        let next: u64 = 0
+        while next < names.len() {
+            let k = next
+            next += 1
             for s in list {
                 if s.name != names[k] { continue }
                 if over || (stop && k < main) { done.push(Ran { name: s.name.clone(), row: i + 1, more: "Not sent, because a request before it failed." }); continue }
+                if sent > 0 && pause > 0 { std.sys.Clock.sleep(std.time.millis(pause.to_i64())) }
                 let r = run_one(folder, s, mut carry)
                 r.row = i + 1
-                sent += 1
+                if !carry.skipped { sent += 1 }
+                // A wrong name or an endless circle is a mistake of this request.
+                if carry.next is .Some(want) && !(stop || (bail && !r.well)) {
+                    jumps += 1
+                    let to: Option<u64> = if want.is_empty() || jumps > JUMPS_MAX { .None } else { jump_to(names, k, want) }
+                    if to is .Some(n) { next = n } else {
+                        if !want.is_empty() { r.well = false; r.more = "${r.more} ${if jumps > JUMPS_MAX { TOO_MANY } else { no_jump(want) }}".trim().clone() }
+                        // What cleans up is still sent.
+                        next = if k < main { main } else { names.len() }
+                    }
+                }
                 if !r.well { bad += 1; stop = stop || bail }
-                say(printable("${if r.well { "ok  " } else { "FAIL" }}  ${if data.is_empty() { "" } else { "row ${i + 1}  " }}${r.line()}"))
+                say(printable("${if !r.well { "FAIL" } else if carry.skipped { "skip" } else { "ok  " }}  ${if each.is_empty() { "" } else { "$each${i + 1}  " }}${if carry.skipped { "${s.name}${if r.well { "" } else { "  ${r.more}" }}" } else { r.line() }}"))
                 // A script can send something that the folder doesn't show.
                 for line in carry.log { if line.starts_with(SENT_BY) { say(printable("      $line")) } }
                 done.push(r)
@@ -130,35 +154,71 @@ pub fn run_command(words: Vec<str>, home: str, mock: bool, exe: str) -> u8 needs
         }
     }
     let left = done.len() - sent
-    say(printable("${if sent == 1 { "1 request" } else { "$sent requests" }}${if data.is_empty() { "" } else { " for ${rows.len()} rows" }}, $bad failed${if left == 0 { "" } else { ", $left not sent" }}. ${if used.is_empty() { "No environment was used." } else { "Environment: $used" }}"))
+    say(printable("${if sent == 1 { "1 request" } else { "$sent requests" }}${if each.is_empty() { "" } else { " for ${rows.len()} ${each.trim()}s" }}, $bad failed${if left == 0 { "" } else { ", $left not sent" }}. ${if used.is_empty() { "No environment was used." } else { "Environment: $used" }}"))
     if !report.is_empty() {
-        let text = if report.ends_with(".xml") { junit(target, done, bad, left, !data.is_empty()) } else { json_report(target, used, done, bad, left) }
+        let text = if report.ends_with(".xml") { junit(target, done, bad, left, !each.is_empty()) } else { json_report(target, used, done, bad, left) }
         let saved: Option<()> = try std.sys.Fs.write(report, std.bytes.of_str(text))
         if saved is .None { return wrong("Could not save $report.") }
     }
     if bad == 0 { 0 } else { 1 }
 }
 
+pub const ROUNDS_MAX: u64 = 10_000
+pub const DELAY_MAX: u64 = 60_000
+pub const ROUNDS_WRONG: str = "How many times has to be a number from 1 to 10,000."
+pub const DELAY_WRONG: str = "The pause has to be a number of milliseconds, up to 60,000."
+
+/// A number that somebody typed, or what to use without one. Nothing if it can't be used.
+pub fn number_in(text: str, without: u64, most: u64) -> Option<u64> {
+    if text.trim().is_empty() { return .Some(without) }
+    let n: Option<u64> = try std.num.parse_u64(text.trim())
+    if n is .Some(n) && n >= without && n <= most { .Some(n) } else { .None }
+}
+
 /// A list of requests, in the order to send them. It is a text file among the requests.
 pub const RUN_LIST: str = ".run"
 
-/// The names in such a list, with the ones that clean up last, and how many come before those.
-pub fn run_list(text: str, list: Vec<Saved>) -> Result<(Vec<str>, u64), str> {
-    let names: Vec<str> = []
-    let last: Vec<str> = []
+/// A line of such a list. One that isn't `on` is there as a comment.
+pub struct Listed { name: str, on: bool = true, cleanup: bool = false }
+
+/// The lists in the folder, without the end of their names.
+pub fn lists_in(folder: str) -> Vec<str> needs { std.sys.Fs } {
+    let out: Vec<str> = []
+    let files: Option<Vec<std.sys.DirEntry>> = try std.sys.Fs.list(folder)
+    for e in files ?? [] { if e.kind != .Dir && !e.name.starts_with(".") && e.name.ends_with(RUN_LIST) { out.push(e.name[0..e.name.len() - RUN_LIST.len()].clone()) } }
+    out.sort()
+    out
+}
+
+/// What is in a list, its comments, and which line is wrong, if one is.
+pub fn read_list(text: str, list: Vec<Saved>) -> (Vec<Listed>, Vec<str>, str) {
+    let out: Vec<Listed> = []
+    let notes: Vec<str> = []
+    let wrong = ""
     let n: u64 = 0
     for line in text.lines() {
         n += 1
         let want = line.trim().clone()
-        if want.is_empty() || want.starts_with("#") { continue }
+        if want.is_empty() { continue }
+        if want.starts_with("#") { notes.push(want); continue }
         let cut = if want.ends_with(" cleanup") { want[0..want.len() - 8].trim().clone() } else { "" }
         let found = false
         for s in list {
             // A request can have that word in its own name.
-            if same_name(s.name, want) { names.push(s.name.clone()); found = true } else if same_name(s.name, cut) { last.push(s.name.clone()); found = true }
+            if same_name(s.name, want) { out.push(Listed { name: s.name.clone() }); found = true } else if same_name(s.name, cut) { out.push(Listed { name: s.name.clone(), cleanup: true }); found = true }
         }
-        if !found { return .Err("line $n: there is no request named ${if cut.is_empty() { want } else { cut }}.") }
+        if !found && wrong.is_empty() { wrong = "line $n: there is no request named ${if cut.is_empty() { want } else { cut }}." }
     }
+    (out, notes, wrong)
+}
+
+/// The names in such a list, with the ones that clean up last, and how many come before those.
+pub fn run_list(text: str, list: Vec<Saved>) -> Result<(Vec<str>, u64), str> {
+    let (all, _, wrong) = read_list(text, list)
+    if !wrong.is_empty() { return .Err(wrong) }
+    let names: Vec<str> = []
+    let last: Vec<str> = []
+    for l in all { if l.cleanup { last.push(l.name.clone()) } else { names.push(l.name.clone()) } }
     let main = names.len()
     if main == 0 { return .Err("line 1: write the name of a request, such as Shop/List.") }
     for name in last { names.push(name.clone()) }
@@ -239,6 +299,7 @@ priv fn run_one(folder: str, s: Saved, mut carry: Carry) -> Ran needs { Keys, st
             let more = if carry.miss.is_empty() { carry.passed() } else { std.text.join(carry.miss, " ").replace(SCRIPTS_OFF, "The scripts of this request didn't run. Use --scripts, or turn them on in the window.") }
             Ran { name: s.name.clone(), well: carry.well(r.status), shown: status_of(r), method, micros: r.micros, more }
         }
+        .Err(_) if carry.skipped => Ran { name: s.name.clone(), well: true, method, more: SKIPPED.clone() }
         .Err(why) => {
             // The same words as for an AI tool, apart from who has to do something.
             let text = why.replace("The user has to add it in Transfuse, under Variables.", "Add it to a .env file, or choose another one with --env.")
@@ -249,6 +310,13 @@ priv fn run_one(folder: str, s: Saved, mut carry: Carry) -> Ran needs { Keys, st
             Ran { name: s.name.clone(), shown: "---", method, more: without_secrets(text, values_for(folder, s.name, carry.env), before) }
         }
     }
+}
+
+/// A message for a report, without the values that nobody should see in it.
+pub fn hide_values(folder: str, name: str, env: str, carries: Vec<Carry>, text: str) -> str needs { std.sys.Fs } {
+    let out = text.clone()
+    for c in carries { out = without_secrets(out, values_for(folder, name, env), c.all_vals()) }
+    out
 }
 
 /// A message can name the address or the file that didn't work, with values filled in.

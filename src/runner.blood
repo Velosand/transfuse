@@ -1,0 +1,270 @@
+/// A run in the window: the requests of a folder, or any requests in an order of the user, which can be saved as a list.
+namespace transfuse.app
+
+/// One request of a run, and how it went the last time. `status` is 0 if there was no reply.
+pub struct Step {
+    name: str, method: str
+    /// Whether it is ticked, and whether it goes last and even after a failure.
+    on: bool = true, cleanup: bool = false
+    /// `times` is how often it was sent. A script can send the run back to it.
+    done: bool = false, skipped: bool = false, times: u64 = 0
+    status: i64 = 0, micros: i64 = 0, error: str = "", well: bool = false
+}
+
+/// Requests that are sent one after another. `at` is the next one. Without a folder there is no run.
+/// With a data file, that happens once for each of its `rows`, and without one as often as the user wants.
+/// `steps` is then about the row at `row`, and `log` has the ones before it.
+pub struct Run {
+    dir: str = "", steps: Vec<Step> = [], at: u64 = 0, on: bool = false
+    /// How many requests were sent in all, and how many of them failed.
+    sent: u64 = 0, bad: u64 = 0
+    file: str = "", rows: Vec<Vec<transfuse.Pair>> = [], row: u64 = 0, trouble: str = ""
+    log: transfuse.Code = transfuse.Code { lang: "run", editable: false }
+    /// The values for the row. The ones it saves from replies are gone after it.
+    carry: transfuse.Carry = transfuse.Carry {}
+    /// Whether the requests can come from every folder, the list that is open, and the comments in its file.
+    wide: bool = false, list: str = "", notes: Vec<str> = []
+    /// The name to save it under, and what came of that.
+    title: str = "", said: str = "", sure: bool = false
+    /// How often to run, and how many milliseconds to wait between two requests, as they were typed.
+    times: str = "", delay: str = "", bail: bool = false
+    /// Whether only what cleans up is left, in this row or for good, and how often a script changed the order.
+    ending: bool = false, over: bool = false, jumps: u64 = 0, fresh: bool = true
+    /// Whether to wait before the next request, and until when.
+    rest: bool = false, rest_ms: u64 = 0
+    /// Every request that was sent, for a report.
+    done: Vec<transfuse.Ran> = []
+    /// Where a request is being dragged from and to.
+    drag: Option<(u64, u64)> = .None
+}
+
+pub const ALL: str = "All requests"
+
+/// The same run from the start.
+fn Run.again(r: Run) -> Run {
+    let steps: Vec<Step> = []
+    for p in r.steps { steps.push(Step { name: p.name.clone(), method: p.method.clone(), on: p.on, cleanup: p.cleanup }) }
+    Run {
+        dir: r.dir.clone(), steps, file: r.file.clone(), rows: if r.file.is_empty() { [] } else { r.rows.clone() }
+        wide: r.wide, list: r.list.clone(), notes: r.notes.clone(), title: r.title.clone(), times: r.times.clone(), delay: r.delay.clone(), bail: r.bail
+    }
+}
+
+/// How many requests are ticked.
+pub fn Run.ticked(r: Run) -> u64 {
+    let n: u64 = 0
+    for p in r.steps { if p.on { n += 1 } }
+    n
+}
+
+/// How often the requests are sent, or 0 if that field is wrong.
+pub fn Run.rounds(r: Run) -> u64 { if r.file.is_empty() { transfuse.number_in(r.times, 1, transfuse.ROUNDS_MAX) ?? 0 } else { r.rows.len() } }
+
+/// Why it can't start, or nothing.
+pub fn Run.wrong(r: Run) -> str {
+    if !r.trouble.is_empty() { return r.trouble.clone() }
+    if r.rounds() == 0 { return transfuse.ROUNDS_WRONG.clone() }
+    if transfuse.number_in(r.delay, 0, transfuse.DELAY_MAX) is .None { return transfuse.DELAY_WRONG.clone() }
+    ""
+}
+
+/// The next request to send from `i` on.
+priv fn Run.first(r: Run, i: u64) -> Option<u64> {
+    for k in i..r.steps.len() { if r.steps[k].on && (r.steps[k].cleanup || !r.ending) { return .Some(k) } }
+    .None
+}
+
+/// Goes to the request from `i` on, or to the next row.
+priv fn Run.go(mut r: Run, i: u64) {
+    if r.first(i) is .Some(k) { r.at = k; return }
+    r.at = r.steps.len()
+    r.on = false
+    if r.rows.is_empty() { return }
+    r.end_row()
+}
+
+/// What cleans up comes last.
+fn Run.sort(mut r: Run) {
+    let (steps, last): (Vec<Step>, Vec<Step>) = ([], [])
+    for p in r.steps { if p.cleanup { last.push(p.clone()) } else { steps.push(p.clone()) } }
+    for p in last { steps.push(p.clone()) }
+    r.steps = steps
+}
+
+/// Moves a request to another place.
+fn Run.shift(mut r: Run, from_: u64, to: u64) {
+    if from_ >= r.steps.len() { return }
+    let p = r.steps[from_].clone()
+    let steps: Vec<Step> = []
+    for i in 0..r.steps.len() { if i != from_ { steps.push(r.steps[i].clone()) } }
+    let out: Vec<Step> = []
+    for i in 0..steps.len() { if i == to { out.push(p.clone()) }; out.push(steps[i].clone()) }
+    if to >= steps.len() { out.push(p) }
+    r.steps = out
+    r.sort()
+}
+
+/// Notes how a row went, and gets the next one ready.
+priv fn Run.end_row(mut r: Run) {
+    let bad = ""
+    let (count, sent): (u64, u64) = (0, 0)
+    for p in r.steps {
+        if !p.done || p.skipped { continue }
+        sent += 1
+        if p.well { continue }
+        count += 1
+        bad.push("\n    ${if p.status == 0 { "Error" } else { "${p.status}" }}  ${p.method}  ${p.name}${if p.error.is_empty() { "" } else { "  ${p.error.replace("\n", " ")}" }}")
+    }
+    r.log.add_line("${if r.file.is_empty() { "Round" } else { "Row" }} ${r.row + 1}: ${if count == 0 { "$sent sent" } else { "$count of $sent failed" }}$bad", LOG_MAX)
+    if r.over || r.row + 1 == r.rows.len() { return }
+    r.row += 1
+    r.fresh = true
+    r.ending = false
+    r.jumps = 0
+    for i in 0..r.steps.len() { r.steps[i] = Step { name: r.steps[i].name.clone(), method: r.steps[i].method.clone(), on: r.steps[i].on, cleanup: r.steps[i].cleanup } }
+    r.at = r.first(0) ?? 0
+    r.on = true
+}
+
+/// Notes how the request at `at` went, and finds the one after it. Without a reply, its script skipped it.
+fn Run.went(mut r: Run, got: Option<transfuse.Reply>, c: transfuse.Carry) {
+    let i = r.at
+    let p = r.steps[i].clone()
+    p.done = true
+    p.skipped = got is .None
+    p.status = 0
+    p.micros = 0
+    p.well = true
+    p.error = transfuse.SKIPPED.clone()
+    let more = p.error.clone()
+    if got is .Some(a) {
+        p.times += 1
+        p.status = a.status
+        p.micros = a.micros
+        p.well = c.well(a.status)
+        p.error = if a.status == 0 { a.error.clone() } else { std.text.join(c.miss, " ") }
+        more = if p.error.is_empty() { c.passed() } else { p.error.clone() }
+        r.sent += 1
+        r.rest = true
+    }
+    if !p.well && r.bail { r.ending = true; r.over = true }
+    let to = i + 1
+    if c.next is .Some(want) && !r.ending {
+        r.jumps += 1
+        let (names, places): (Vec<str>, Vec<u64>) = ([], [])
+        let here: u64 = 0
+        for k in 0..r.steps.len() { if r.steps[k].on { if k == i { here = names.len() }; names.push(r.steps[k].name.clone()); places.push(k) } }
+        let next: Option<u64> = if want.is_empty() || r.jumps > transfuse.JUMPS_MAX { .None } else { transfuse.jump_to(names, here, want) }
+        if next is .Some(n) { to = places[n] } else {
+            r.ending = true
+            if !want.is_empty() {
+                p.well = false
+                p.error = "${p.error} ${if r.jumps > transfuse.JUMPS_MAX { transfuse.TOO_MANY } else { transfuse.no_jump(want) }}".trim().clone()
+                more = p.error.clone()
+            }
+        }
+    }
+    if !p.well { r.bad += 1 }
+    r.done.push(transfuse.Ran { name: p.name.clone(), row: r.row + 1, well: p.well, shown: if p.skipped { "" } else if p.status == 0 { "---" } else { "${p.status}" }, method: p.method.clone(), micros: p.micros, more })
+    r.steps[i] = move p
+    r.go(to)
+}
+
+/// Whether the pause between two requests is over.
+fn Run.rested(mut r: Run) -> bool needs { std.sys.Clock } {
+    let ms = transfuse.number_in(r.delay, 0, transfuse.DELAY_MAX) ?? 0
+    if r.rest && ms > 0 {
+        if r.rest_ms == 0 { r.rest_ms = transfuse.now_ms() + ms }
+        if transfuse.now_ms() < r.rest_ms { return false }
+    }
+    r.rest = false
+    r.rest_ms = 0
+    true
+}
+
+/// Shows a run of one folder, of a list, or of whatever the user ticks. Nothing is sent yet.
+fn App.open_run(mut s: App, dir: str) needs { std.sys.Fs } {
+    let steps: Vec<Step> = []
+    for name in transfuse.in_folder(s.saved, dir, false) { for item in s.saved { if item.name == name { steps.push(Step { name: name.clone(), method: item.request.method.clone() }) } } }
+    s.run = Run { dir: dir.clone(), steps }
+}
+
+/// The runner, with the list `name` or without one.
+fn App.open_list(mut s: App, name: str) needs { std.sys.Fs } {
+    s.run = Run { dir: if name.is_empty() { ALL.clone() } else { name.clone() }, wide: true, list: name.clone(), title: name.clone() }
+    s.lists = transfuse.lists_in(s.folder)
+    if !name.is_empty() {
+        let text = transfuse.read_text(std.path.join(s.folder, "$name${transfuse.RUN_LIST}")) ?? ""
+        let (got, notes, trouble) = transfuse.read_list(text, s.saved)
+        s.run.notes = notes.clone()
+        for l in got { s.run.steps.push(Step { name: l.name.clone(), method: method_of(s.saved, l.name), on: l.on, cleanup: l.cleanup }) }
+        s.run.said = trouble
+        s.run.sort()
+    }
+    // The others are there to be ticked.
+    for item in s.saved {
+        if transfuse.is_socket(item.request.url) || transfuse.is_rpc(item.request.url) { continue }
+        let there = false
+        for p in s.run.steps { if p.name == item.name { there = true } }
+        if !there { s.run.steps.push(Step { name: item.name.clone(), method: item.request.method.clone(), on: false }) }
+    }
+    s.run.sort()
+}
+
+priv fn method_of(list: Vec<transfuse.Saved>, name: str) -> str {
+    for item in list { if item.name == name { return item.request.method.clone() } }
+    "GET"
+}
+
+fn App.save_list(mut s: App) needs { std.sys.Fs } {
+    let name = transfuse.file_name(s.run.title)
+    s.lists = transfuse.lists_in(s.folder)
+    if name.is_empty() { s.run.said = "Type a name for the list first."; return }
+    // Another list keeps its file.
+    for l in s.lists { if transfuse.same_name(l, name) && !transfuse.same_name(l, s.run.list) { s.run.said = "There is already a list named $l."; return } }
+    if s.run.ticked() == 0 { s.run.said = "Tick a request first."; return }
+    let text = ""
+    for line in s.run.notes { text.push("$line\n") }
+    for p in s.run.steps { if p.on { text.push("${p.name}${if p.cleanup { "  cleanup" } else { "" }}\n") } }
+    if (try transfuse.replace_file(std.path.join(s.folder, "$name${transfuse.RUN_LIST}"), text)) is .Err(_) { s.run.said = "Could not save to ${s.folder}"; return }
+    if !s.run.list.is_empty() && !transfuse.same_name(s.run.list, name) { let _ = try std.sys.Fs.remove(std.path.join(s.folder, "${s.run.list}${transfuse.RUN_LIST}")) }
+    s.lists = transfuse.lists_in(s.folder)
+    s.run.wide = true
+    s.run.list = name.clone()
+    s.run.dir = name.clone()
+    s.run.title = name.clone()
+    s.run.said = "Saved as $name${transfuse.RUN_LIST}"
+}
+
+fn App.drop_list(mut s: App) needs { std.sys.Fs } {
+    if !s.run.sure { s.run.sure = true; return }
+    if (try std.sys.Fs.remove(std.path.join(s.folder, "${s.run.list}${transfuse.RUN_LIST}"))) is .Err(_) { s.run.said = "Could not delete ${s.run.list}"; return }
+    s.open_list("")
+}
+
+/// Starts the run that is on show.
+fn App.start_run(mut s: App) {
+    if !s.run.wrong().is_empty() || s.run.ticked() == 0 { return }
+    s.run = s.run.again()
+    s.run.log.follow = true
+    let n = s.run.rounds()
+    if s.run.file.is_empty() && n > 1 { for _ in 0..n { s.run.rows.push([]) } }
+    s.run.on = true
+    s.run.go(0)
+}
+
+/// What the results say, for the file `path`. Like those of `transfuse run`, they have no bodies, headers or secrets.
+pub fn App.report(s: App, path: str) -> str needs { std.sys.Fs } {
+    let done: Vec<transfuse.Ran> = []
+    let left: u64 = 0
+    for r in s.run.done {
+        if r.shown.is_empty() { left += 1 }
+        done.push(transfuse.Ran { more: transfuse.hide_values(s.folder, r.name, s.env, [s.carry.clone(), s.run.carry.clone()], r.more), ..r.clone() })
+    }
+    if path.ends_with(".json") { transfuse.json_report(s.run.dir, s.env, done, s.run.bad, left) } else { transfuse.junit(s.run.dir, done, s.run.bad, left, !s.run.rows.is_empty()) }
+}
+
+fn App.save_report(mut s: App, path: str) needs { std.sys.Fs } {
+    let done: Option<()> = try std.sys.Fs.write(path, std.bytes.of_str(s.report(path)))
+    s.run.said = if done is .Some(_) { "Saved the results to $path" } else { "Could not save the results there." }
+}

@@ -187,6 +187,8 @@ priv fn send_own(folder: str, title: str, r: Request, most: u64, mut carry: Carr
     carry.start()
     let asked = Request {}
     let got: Result<Reply, str> = match carry.before(folder, title, r) { .Ok(now) => send_filled(folder, title, now, most, carry, mut asked), .Err(why) => .Err("Not sent. $why") }
+    // Its values and checks are about a reply, and there is none.
+    if carry.skipped { carry.miss = []; carry.checks = []; return got }
     let none = Reply {}
     let reply = if got is .Ok(reply) { reply } else { none }
     carry.take(rules_in(r.headers), reply)
@@ -267,6 +269,7 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
     let bad: u64 = 0
     let end = now_ms() + RUN_MS
     let next = first
+    let jumps: u64 = 0
     while next < names.len() && (sent == 0 || now_ms() < end) {
         let r = Request {}
         for s in list { if s.name == names[next] { r = s.request.clone() } }
@@ -281,10 +284,19 @@ priv fn run_folder(list: Vec<Saved>, folder: str, args: std.json.Value, mut carr
                 if text.len() > most { text = "${text[0..std.text.floor_char_boundary(text, most)]}\n(cut off, send_saved_request shows all of it)" }
                 out.push("$text\n")
             }
+            .Err(_) if carry.skipped => { out.push("$SKIPPED\n") }
             .Err(why) => { bad += 1; out.push("$why\n") }
         }
-        sent += 1
+        if !carry.skipped { sent += 1 }
+        let at = next
         next += 1
+        if carry.next is .Some(want) {
+            jumps += 1
+            if want.is_empty() { out.push("\nA script ended the run.\n"); next = names.len() }
+            else if jumps > JUMPS_MAX { out.push("\n$TOO_MANY\n"); bad += 1; next = names.len() }
+            else if jump_to(names, at, want) is .Some(i) { next = i }
+            else { out.push("\n${no_jump(want)}\n"); bad += 1; next = names.len() }
+        }
     }
     let head = "Sent $sent of ${names.len()} requests in $dir. $bad had an error, a status of 400 or higher, or a check that failed.\n"
     if next < names.len() { head.push("Stopped because it took long. Call run_folder again with start_at \"${names[next]}\" for the rest.\n") }
