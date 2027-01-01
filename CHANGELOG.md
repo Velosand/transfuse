@@ -24,6 +24,8 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 ### Fixed
 
 - A pasted curl command can have options such as `--request=DELETE` and `--header="X-Id: 1"`, with a `=` before the value. Before, these options were left out, and the word after them could be taken for the address. Thanks to h4sec.
+- OAuth 2.0 sign-in works with a callback address on your computer that has a `?` or a `#` right after the port, such as `http://localhost:8425?a=1`. Before, the app said that the address can't be used. Thanks to h4sec.
+- A YAML file can have a text with two apostrophes in a list on one line, such as `['it''s ] ok']`. Before, the app could refuse a Bruno collection or an OpenAPI file because of it. Thanks to h4sec.
 - **0.34.0:** A certificate in a shared file is only added if it is for one of the websites in that file. Before, a host written in a misleading way could get past this check. Certificates for an address such as `[::1]:8443` are now shared too. Thanks to h4sec.
 - **0.34.0:** A certificate without a port works for every port of its website, also if its address has a name and password in it. Addresses with a broken port or a missing bracket no longer get a certificate. Thanks to h4sec.
 - **0.34.0:** Turning cookies off or clearing them works at the moment a request ends. Before, the app could say "Could not save" and keep them on.
