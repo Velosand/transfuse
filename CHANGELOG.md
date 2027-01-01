@@ -20,6 +20,8 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Fixed
 
+- A broken `\x` or `\u` code in a YAML file can't make the app crash when you import a Bruno collection or an OpenAPI file. Before, it did if a letter such as `é` came right after it. Thanks to h4sec.
+- OAuth 2.0 sign-in works with addresses that have a part after `#`. The app now puts its own values before the `#`. Before, they went after it, so the server never saw them. If a server sends an odd time for when a token ends, the app counts on one hour. Thanks to h4sec.
 - **0.30.1:** The app no longer writes over a request or variables that another program changed while it was open, such as `git pull` or an editor. It reads the folder again each time you come back to its window, so new and changed requests show up by themselves. If you changed the same request too, it asks which version to keep. Before, it kept showing the old version, and the next thing you typed replaced the newer file without a warning. Thanks to hamidriaz1998 for the report.
 - **0.30.0:** A password or token after the `#` of an address, such as `#access_token=...`, is hidden from AI tools, and an import moves it to the private file. Before, it stayed in the request file and AI tools could read it. An import also keeps the part after `#` when there is a token before it. Before, that part went into the private file with the token. Thanks to h4sec.
 - **0.30.0:** A broken gRPC reply or description from a server can't make the app crash, and wrong numbers in one are refused. Before, a map without a value made the app crash. Thanks to h4sec.
