@@ -873,6 +873,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
 - **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets and gRPC need `openssl` and `bash`. Text in other languages needs a font that has its letters, such as Noto Sans. For Chinese, Japanese and Korean, use Noto Sans Mono CJK. Colour emoji show as boxes.
+- **On GNOME**, such as in Ubuntu, the app uses X11, because GNOME draws no title bar for it on Wayland. On other desktops with Wayland, it uses Wayland if they draw title bars.
 - **The `.flatpak` and the `.snap`** bring what the app needs, or get it from Flathub and the Snap Store. They can only open files in your home folder and on other disks. The snap can't open hidden files and folders that are directly in your home folder, such as `~/.ssh`. Your requests are in `~/Transfuse`, as with the other packages. In a terminal, the command is `flatpak run com.transfuseapp.Transfuse` or `transfuse`, for example for [AI tools](#use-it-from-ai-tools). The snap can use other disks after `sudo snap connect transfuse:removable-media`.
 - The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, makes gRPC calls, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
@@ -1058,7 +1059,7 @@ You need Blood 0.0.25 and a Clang newer than Apple's version 16 ([anomalyco/bloo
 
 For an app as small as the released one, run [tools/toolchain.sh](../tools/toolchain.sh) on a Mac with Apple silicon. It downloads 1.5 GB and puts LLVM's Clang and linker in `.toolchain/`. The build then also needs `python3`, for [tools/pack-shaders.py](../tools/pack-shaders.py). Without that linker the app works the same and is about 0.4 MB larger.
 
-On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text). On Linux, the changes in [tools/drop](../tools/drop) let you drop a file on the window. [tools/patch-text.py](../tools/patch-text.py) puts them all in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
+On Windows and Linux, the released app also has changes to how Blood's `ui` package draws text, so Persian, Arabic, Hebrew and other languages look right. They are in [tools/text](../tools/text). On Linux, the changes in [tools/drop](../tools/drop) let you drop a file on the window, and give the window a title bar on GNOME. [tools/patch-text.py](../tools/patch-text.py) puts them all in. See [platforms.yml](../.github/workflows/platforms.yml) for the whole build.
 
 ```sh
 tools/bundle.sh   # makes build/Transfuse.app. "tools/bundle.sh intel" makes build/intel/Transfuse.app

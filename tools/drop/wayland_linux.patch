@@ -76,3 +76,29 @@
  
  static void wl_clip_dd_selection(void *d, struct wl_data_device *dev, struct wl_data_offer *id) {
      (void)dev;
+@@ -1195,6 +1237,17 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+     s->rep_active = false;
+ }
+ 
++// GNOME draws no title bar for a window on Wayland, and neither does this file (anomalyco/blood#13425). Such a window
++// can't be moved, resized or closed with the mouse. GNOME does draw one for a window on X11, which it runs too.
++static bool x11_answers(void) {
++    const char *x = getenv("DISPLAY");
++    if (!x || !x[0]) return false;
++    xcb_connection_t *c = xcb_connect(NULL, NULL);
++    bool ok = !xcb_connection_has_error(c);
++    xcb_disconnect(c);
++    return ok;
++}
++
+ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+     uint32_t init_w = s->w_pt, init_h = s->h_pt;
+     int32_t init_rate = s->rep_rate, init_delay = s->rep_delay_ms;
+@@ -1209,6 +1262,7 @@ UI_LINUX_INTERNAL bool open_wayland(LinuxShell *s) {
+     if (wl_registry_add_listener(s->wl_reg, &reg_l, reg) < 0) { free(reg); goto fail; }
+     if (wl_display_roundtrip(s->wl_dpy) < 0 || wl_display_roundtrip(s->wl_dpy) < 0) goto fail;
+     if (!s->wl_comp || (!reg->manager && !s->xdg_base)) goto fail;
++    if (!s->deco_mgr && !s->is_panel && x11_answers()) goto fail; // X11 is tried next.
+     int32_t sc = 1;
+     if (s->wl_comp_ver >= 3u) {
+         for (uint32_t i = 0; i < s->out_n; i++) if (s->out_scale[i] > sc) sc = s->out_scale[i];

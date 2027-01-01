@@ -34,7 +34,7 @@ command=transfuse
 
 [Context]
 shared=network;ipc;
-sockets=wayland;fallback-x11;
+sockets=wayland;x11;
 devices=dri;
 filesystems=home;/media;/run/media;/mnt;
 M

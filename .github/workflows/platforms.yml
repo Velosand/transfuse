@@ -55,7 +55,7 @@ jobs:
           # What using the app needs can arrive while the app is being built.
           if [ ${{ matrix.part }} != test ]; then
             nohup sh -c 'sudo -E timeout 240 apt-get install -yq --no-install-recommends --no-upgrade \
-              mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox xdotool xclip zenity python3-gi gir1.2-gtk-3.0 imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
+              mesa-vulkan-drivers squashfs-tools rpm desktop-file-utils fuse3 xvfb xauth openbox mutter x11-utils xdotool xclip zenity python3-gi gir1.2-gtk-3.0 imagemagick fonts-dejavu-core fonts-noto-cjk; echo $? > tools.done' > tools.log 2>&1 &
           fi
           wait $downloads
           echo "0c5e90877eda2a174500dbe02f37b35b0c5e771a7e60919b3eb42cb517fd7e84  blood-0.0.25-linux-x86_64.tar.gz" | sha256sum -c
@@ -138,6 +138,7 @@ jobs:
           python3 tests/mcp.py build/transfuse-linux-x86_64.AppImage
           python3 tests/cli.py build/transfuse-linux-x86_64.AppImage
           xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-linux.sh /usr/bin/transfuse "$PWD/build/linux"
+          dbus-run-session -- /usr/bin/python3 tests/title-bar.py "$PWD/build/linux-title-bar.png" /usr/bin/transfuse
           sudo apt-get remove -yq transfuse
           [ ! -e /usr/bin/transfuse ] && [ ! -e /usr/lib/transfuse ]
           # The .rpm answers the commands on Fedora, and goes away again. Fedora has no window here.
@@ -184,7 +185,7 @@ jobs:
           sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
           for i in 1 2 3; do sudo timeout 60 apt-get update -q && break; done
           sudo -E timeout 240 apt-get install -yq --no-install-recommends flatpak squashfs-tools libdbus-1-dev libglib2.0-bin libharfbuzz0b libfontconfig1 xkb-data appstream desktop-file-utils \
-            xdg-desktop-portal-gtk xvfb xauth openbox xdotool xclip imagemagick fonts-dejavu-core
+            xdg-desktop-portal-gtk xvfb xauth openbox mutter x11-utils python3-gi xdotool xclip imagemagick fonts-dejavu-core
       - name: Pack it
         run: |
           sh tools/pack-stores.sh build/transfuse-linux-x86_64.deb
@@ -214,6 +215,7 @@ jobs:
           dbus-run-session -- python3 tests/cli.py "$HOME/tmp/flatpak"
           dbus-run-session -- python3 tests/mcp.py "$HOME/tmp/flatpak"
           dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-store.sh "$PWD/build/flatpak" flatpak run com.transfuseapp.Transfuse
+          FLATPAK_USER_DIR="$HOME/.local/share/flatpak" dbus-run-session -- /usr/bin/python3 tests/title-bar.py "$PWD/build/flatpak-title-bar.png" flatpak run com.transfuseapp.Transfuse
           rm -r "$HOME/Transfuse"
       - name: Use the snap
         if: ${{ !cancelled() }}
