@@ -558,6 +558,23 @@ test "a gRPC method is chosen, called and finished in the window" {
     }
 }
 
+test "Return in History opens the newest match for both filters without sending" {
+    provide { std.sys.MemFs } {
+        let r = rig()
+        for (url, status) in [("a.test/users", 401i64), ("b.test/users", 503), ("c.test/users", 200), ("d.test/orders", 500)] {
+            r.s.past.push(transfuse.Sent { status, ..transfuse.Sent.of("", transfuse.Request { url: url.clone() }) })
+        }
+        r.click(40.0, 740.0 - 24.0)
+        assert r.press(root_id().child("side").child("filters").child("Errors"))
+        r.click(100.0, SIDE_TOP + 52.0)
+        r.type_text("method:GET users")
+        r.does(.Key { key: .Enter })
+        assert r.s.url == "b.test/users" && !r.s.sending && r.s.past.len() == 4
+        tell(mut r.s, .History)
+        assert r.s.past_mode == .All && r.s.find.is_empty()
+    }
+}
+
 test "the history, the settings and the top of the window work with the mouse" {
     provide { std.sys.MemFs } {
         let r = rig()
