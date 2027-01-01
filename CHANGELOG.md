@@ -2,7 +2,7 @@
 
 ## 2027-01-01
 
-Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token.
+Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token. 0.30.1 no longer writes over a request that another program changed.
 
 ### Added
 
@@ -11,7 +11,7 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Fixed
 
-- **Next:** The app no longer writes over a request or variables that another program changed while it was open, such as `git pull` or an editor. It reads the folder again each time you come back to its window, so new and changed requests show up by themselves. If you changed the same request too, it asks which version to keep. Before, it kept showing the old version, and the next thing you typed replaced the newer file without a warning. Thanks to hamidriaz1998 for the report.
+- **0.30.1:** The app no longer writes over a request or variables that another program changed while it was open, such as `git pull` or an editor. It reads the folder again each time you come back to its window, so new and changed requests show up by themselves. If you changed the same request too, it asks which version to keep. Before, it kept showing the old version, and the next thing you typed replaced the newer file without a warning. Thanks to hamidriaz1998 for the report.
 - **0.30.0:** A password or token after the `#` of an address, such as `#access_token=...`, is hidden from AI tools, and an import moves it to the private file. Before, it stayed in the request file and AI tools could read it. An import also keeps the part after `#` when there is a token before it. Before, that part went into the private file with the token. Thanks to h4sec.
 - **0.30.0:** A broken gRPC reply or description from a server can't make the app crash, and wrong numbers in one are refused. Before, a map without a value made the app crash. Thanks to h4sec.
 - **0.30.0:** On Windows and Linux, the import refuses a file in a Postman backup that is larger or smaller than the backup says. Before, a made-up backup could use much more memory than it said. Thanks to h4sec.
