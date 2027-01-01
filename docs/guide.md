@@ -369,6 +369,8 @@ Under a reply, choose how to show it. The request isn't sent again.
 - **Hex** shows the bytes: where each row starts, the bytes, and the letters among them. It also works for a reply that isn't text, such as an image. It shows the first 256 KB.
 - **Base64** shows the bytes as one long line of letters, to copy an image or another file into JSON or a web page. It works for replies up to 10 MB.
 
+Click a field in an unfiltered JSON reply up to 1 MB to copy its path or value. For simple paths you can also filter the reply or click Variable and name a rule for future sends. Done closes the actions.
+
 To see only a part of a JSON reply, type its path in Filter, beside these:
 
 - `users[0].name` is the name of the first user.

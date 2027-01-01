@@ -1375,8 +1375,10 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
     }
     let pin = s.can_pin()
     let separate = pin && (foot == 0.0 || w < 410.0)
-    let room = h - notice - foot - comparison - if separate { LOOKS_H } else { 0.0 }
+    let picked = foot > 0.0 && s.picked_json is .Some(_)
+    let room = h - notice - foot - comparison - (if picked { 62.0 } else { 0.0 }) - if separate { LOOKS_H } else { 0.0 }
     pane(p, mut v, "code", s.code(s.shown()), s.shown(), w, std.num.max(room, 0.0), s.mono())
+    if picked && s.picked_json is .Some(j) { json_actions(s, mut v, j, w) }
     if separate {
         v.row("pin", ui.Box { h: .Fixed(LOOKS_H), align: .Center }) { mut v =>
             ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply)
@@ -1396,6 +1398,28 @@ priv fn answer(s: App, mut v: ui.View<Msg>, w: f32, h: f32) {
             v.field("filter", "Filter: items[0].name", s.filter, ui.FieldSpec { h: .Fixed(24.0), ..small_field(p, mut v, s.filter.is_empty()) }, { move t => Msg.Filter(move t) })
         } else { v.space() }
         if pin && !separate { ui.kit.button(mut v, "pin", "Pin reply", ui.kit.ButtonStyle { kind: .Ghost, size: .Sm }, p.kit, .PinReply) }
+    }
+}
+
+priv fn json_actions(s: App, mut v: ui.View<Msg>, j: JsonPick, w: f32) {
+    let p = s.paint()
+    let row = ui.Box { h: .Fixed(31.0), align: .Center, gap: 10.0, style: v.style(ui.Style { bg: .Some(rgb(p.panel)), pad: ui.Insets.xy(10.0, 0.0) }) }
+    v.row("path", row) { mut v =>
+        v.text_box("name", j.path, .Fill, .Fixed(18.0), v.style(ui.Style { color: .Some(rgb(p.property)), font: ui.Font.sized(12.0, ui.FACE_MONO) }))
+        link(p, mut v, "dismiss", "Done", .DismissPick)
+    }
+    v.row("actions", row) { mut v =>
+        if s.pick_name is .Some(t) {
+            v.field("name", "Variable name", t, small_field(p, mut v, t.is_empty()), { move x => Msg.PickName(move x) })
+            if valid_pick_name(t.trim()) { link(p, mut v, "save", "Save rule", .SaveVariable) }
+        } else {
+            link(p, mut v, "path", if w < 360.0 { "Path" } else { "Copy path" }, .CopyPath)
+            link(p, mut v, "value", if w < 360.0 { "Value" } else { "Copy value" }, .CopyValue)
+            if j.simple {
+                link(p, mut v, "filter", "Filter", .PickFilter)
+                if !s.previous_reply() { link(p, mut v, "save", "Variable", .PickVariable) }
+            }
+        }
     }
 }
 
@@ -2050,12 +2074,14 @@ priv fn input(move e: ui.InputEvent, which: Which, p: transfuse.Pane, gutter: f3
     let line = (e.y + top - transfuse.PAD) / p.lh
     let col = std.num.max((e.x - gutter) / p.cw, 0.0) + skip.to_f32()
     let act: transfuse.Act = match e.kind {
+        .Down { button: .Right, .. } if which is .Reply => .Press { row: line, col, clicks: 1, extend: false }
         .Down { button: .Left, .. } if e.x < gutter && e.x >= gutter - 14.0 => .Fold { row: line }
         .Down { button: .Left, clicks } => .Press { row: line, col, clicks, extend: e.mods.shift }
         .Move => {
             if !pressed { return .Pass }
             .Drag { row: line, col }
         }
+        .Up { button: .Right } if which is .Reply => .Release
         .Up { button: .Left } | .Cancel => .Release
         .Wheel { dx, dy, .. } => .Wheel { dx, dy }
         .Text { text } => .Insert { text: text.clone() }
