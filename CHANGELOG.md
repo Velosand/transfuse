@@ -22,6 +22,7 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Fixed
 
+- Turning cookies off or clearing them works at the moment a request ends. Before, the app could say "Could not save" and keep them on.
 - **0.33.0:** A password with a `?` in an address, such as `https://me:pa?ss@example.com`, is hidden from AI tools and left out of a file you share, and an import moves it to the private file. Before, it stayed readable in all three. Thanks to h4sec.
 - **0.33.0:** A broken `\x` or `\u` code in a YAML file can't make the app crash when you import a Bruno collection or an OpenAPI file. Before, it did if a letter such as `é` came right after it. Thanks to h4sec.
 - **0.33.0:** OAuth 2.0 sign-in works with addresses that have a part after `#`. The app now puts its own values before the `#`. Before, they went after it, so the server never saw them. If a server sends an odd time for when a token ends, the app counts on one hour. Thanks to h4sec.
