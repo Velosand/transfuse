@@ -2,11 +2,11 @@
 
 ## 2027-01-01
 
-Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token. 0.30.1 no longer writes over a request that another program changed. 0.31.0 has a Runner, which sends the requests you choose in your order, and lets scripts skip a request or choose the next one. 0.32.0 compares two replies, and its Mac app opens without a warning, because Apple has checked it.
+Transfuse 0.30.0 runs scripts before and after a request, and notices a typed password or token. 0.30.1 no longer writes over a request that another program changed. 0.31.0 has a Runner, which sends the requests you choose in your order, and lets scripts skip a request or choose the next one. 0.32.0 compares two replies, and its Mac app opens without a warning, because Apple has checked it. 0.33.0 adds an app for Intel Macs, and hides passwords with a `?` in an address.
 
 ### Added
 
-- Transfuse runs on Macs with an Intel chip and macOS 15 or later. Download `transfuse-mac-x86_64.dmg`, or use the install command, which now picks the right app for your Mac. This version is in beta. Before, there was only an app for Apple silicon. Thanks to kacmazm for trying it out.
+- **0.33.0:** Transfuse runs on Macs with an Intel chip and macOS 15 or later. Download `transfuse-mac-x86_64.dmg`, or use the install command, which now picks the right app for your Mac. This version is in beta. Before, there was only an app for Apple silicon. Thanks to kacmazm for trying it out.
 - **0.32.0:** Compare two replies. Click Pin reply under a reply, change the request if you like, and send it again. The app shows both statuses and times, and for JSON up to 64 KB it marks each changed line in red and green. The pin is only kept in memory. Before, you had to copy the first reply into another app. Thanks to Velosand.
 - **0.31.0:** The Runner. Click Runner at the bottom of the list, tick requests from any folder, and drag them into order. You can run them several times, wait between requests, stop after a failure, and choose requests that are always sent last. Save the order as a list, which also works in `transfuse run`, and save the results as JUnit or JSON. A run of a folder has the same settings. Before, the window could only send a whole folder in the order of its names. Thanks to royhananwar for the idea.
 - **0.31.0:** Scripts can use `pm.execution.skipRequest()` to leave out a request and `pm.execution.setNextRequest()` to choose the next one, as in Postman. This works in the window, in `transfuse run` and for AI tools. Before, the first one stopped the script with an error, and the second one did nothing.
@@ -21,8 +21,9 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 
 ### Fixed
 
-- A broken `\x` or `\u` code in a YAML file can't make the app crash when you import a Bruno collection or an OpenAPI file. Before, it did if a letter such as `é` came right after it. Thanks to h4sec.
-- OAuth 2.0 sign-in works with addresses that have a part after `#`. The app now puts its own values before the `#`. Before, they went after it, so the server never saw them. If a server sends an odd time for when a token ends, the app counts on one hour. Thanks to h4sec.
+- **0.33.0:** A password with a `?` in an address, such as `https://me:pa?ss@example.com`, is hidden from AI tools and left out of a file you share, and an import moves it to the private file. Before, it stayed readable in all three. Thanks to h4sec.
+- **0.33.0:** A broken `\x` or `\u` code in a YAML file can't make the app crash when you import a Bruno collection or an OpenAPI file. Before, it did if a letter such as `é` came right after it. Thanks to h4sec.
+- **0.33.0:** OAuth 2.0 sign-in works with addresses that have a part after `#`. The app now puts its own values before the `#`. Before, they went after it, so the server never saw them. If a server sends an odd time for when a token ends, the app counts on one hour. Thanks to h4sec.
 - **0.30.1:** The app no longer writes over a request or variables that another program changed while it was open, such as `git pull` or an editor. It reads the folder again each time you come back to its window, so new and changed requests show up by themselves. If you changed the same request too, it asks which version to keep. Before, it kept showing the old version, and the next thing you typed replaced the newer file without a warning. Thanks to hamidriaz1998 for the report.
 - **0.30.0:** A password or token after the `#` of an address, such as `#access_token=...`, is hidden from AI tools, and an import moves it to the private file. Before, it stayed in the request file and AI tools could read it. An import also keeps the part after `#` when there is a token before it. Before, that part went into the private file with the token. Thanks to h4sec.
 - **0.30.0:** A broken gRPC reply or description from a server can't make the app crash, and wrong numbers in one are refused. Before, a map without a value made the app crash. Thanks to h4sec.
