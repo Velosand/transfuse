@@ -1029,8 +1029,7 @@ To build for Windows and Linux, run the Platforms workflow on GitHub and downloa
 1. Change the version in `package.blood`, `src/mcp.blood`, `src/net.blood`, `src/update.blood` and `tools/bundle.sh`. In `src/update_tests.blood`, use the version after it.
 2. In `CHANGELOG.md`, start each new entry with the version, such as `**0.24.0:**`.
 3. Push this to `main`. Then push the tag: `git tag v0.24.0 && git push origin v0.24.0`.
-4. Wait for the [Release workflow](../.github/workflows/release.yml). It stops if a version is wrong, or if a test fails on Linux, Windows or Apple silicon. Look at the pictures it keeps.
-5. On a Mac with macOS 27, run `sh tools/sign-draft.sh v0.24.0`. It makes the Mac app 18 KB smaller, because GitHub's machines reserve more space for its signature.
-6. Open the draft on the Releases page, edit its text, and publish it.
+4. Wait for the [Release workflow](../.github/workflows/release.yml). It stops if a version is wrong, or if a test fails on Linux, Windows or Apple silicon. It also signs the Mac app, has Apple check it, and tests the signed app. Look at the pictures it keeps.
+5. Open the draft on the Releases page, edit its text, and publish it.
 
-Nobody sees the release before step 6. If a job fails by chance, choose Re-run failed jobs. To try the workflow without a draft, run it by hand on GitHub. The text about the downloads is in [tools/release.md](../tools/release.md).
+Nobody sees the release before step 5. If a job fails by chance, choose Re-run failed jobs. To try the workflow without a draft, run it by hand on GitHub, from `main`. The certificate for signing ends on 31 January 2028, so make a new one before that. The text about the downloads is in [tools/release.md](../tools/release.md).

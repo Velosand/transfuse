@@ -29,8 +29,126 @@ jobs:
     with:
       only: release
 
-  draft:
+  # Signs the Mac app and has Apple check it. The secrets are in the environment "release", which only version tags and main can use.
+  # It runs nothing from the repository or from the app, so that only these lines see the secrets.
+  sign-mac:
     needs: platforms
+    runs-on: macos-15
+    timeout-minutes: 30
+    environment: release
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-arm
+          path: tested
+      - name: Sign
+        env:
+          CERTIFICATE: ${{ secrets.MAC_CERTIFICATE }}
+          PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+        run: |
+          keys=$RUNNER_TEMP/sign.keychain-db
+          lock=$(openssl rand -hex 20)
+          security create-keychain -p "$lock" "$keys"
+          security set-keychain-settings -lut 3600 "$keys"
+          security unlock-keychain -p "$lock" "$keys"
+          printf %s "$CERTIFICATE" | base64 -D > "$RUNNER_TEMP/certificate.p12"
+          security import "$RUNNER_TEMP/certificate.p12" -k "$keys" -f pkcs12 -P "$PASSWORD" -T /usr/bin/codesign
+          rm "$RUNNER_TEMP/certificate.p12"
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$lock" "$keys" > /dev/null
+          security list-keychains -d user -s "$keys" login.keychain-db
+          who=$(security find-identity -v -p codesigning "$keys" | awk '/Developer ID Application/ { print $2; exit }')
+          [ -n "$who" ] || { echo "The certificate isn't usable"; exit 1; }
+          ditto -x -k tested/transfuse-mac-arm64.zip app
+          # The program for scripts has a signature of its own, and the app's signature covers it, so it goes first.
+          for part in app/Transfuse.app/Contents/MacOS/transfuse-scripts app/Transfuse.app; do
+            codesign --force --pagesize 16384 --options runtime --timestamp --sign "$who" "$part"
+          done
+          codesign --verify --deep --strict app/Transfuse.app
+          echo "who=$who" >> "$GITHUB_ENV"
+      - name: Have Apple check it, and pack it
+        env:
+          NOTARY_KEY: ${{ secrets.NOTARY_KEY }}
+          NOTARY_KEY_ID: ${{ vars.NOTARY_KEY_ID }}
+          NOTARY_ISSUER: ${{ vars.NOTARY_ISSUER }}
+        run: |
+          printf %s "$NOTARY_KEY" > "$RUNNER_TEMP/notary.p8"
+          notarize() {
+            xcrun notarytool submit "$1" --key "$RUNNER_TEMP/notary.p8" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER" \
+              --wait --timeout 12m --output-format json > result.json
+            cat result.json
+            [ "$(jq -r .status result.json)" = Accepted ]
+          }
+          mkdir signed
+          # The app carries Apple's answer with it, so it also opens without a network.
+          ditto -c -k --keepParent app/Transfuse.app app.zip
+          notarize app.zip
+          xcrun stapler staple app/Transfuse.app
+          ditto --norsrc -c -k app signed/transfuse-mac-arm64.zip
+          ln -s /Applications app/Applications
+          # hdiutil sometimes finds its own disk image busy.
+          for i in 1 2 3; do
+            hdiutil create -ov -volname Transfuse -srcfolder app -fs HFS+ -format ULFO signed/transfuse-mac-arm64.dmg && break
+            [ "$i" != 3 ]
+            sleep 5
+          done
+          codesign --timestamp --sign "$who" signed/transfuse-mac-arm64.dmg
+          notarize signed/transfuse-mac-arm64.dmg
+          xcrun stapler staple signed/transfuse-mac-arm64.dmg
+          ls -l signed app/Transfuse.app/Contents/MacOS
+      - name: Remove the keys
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/notary.p8" "$RUNNER_TEMP/certificate.p12"
+          security delete-keychain "$RUNNER_TEMP/sign.keychain-db" || true
+      - uses: actions/upload-artifact@v7
+        with:
+          name: mac-signed
+          path: signed/*
+
+  # Opens the signed app like a downloaded one, and uses it. macOS allows a signed app less than one without a signature.
+  use-signed-mac:
+    needs: sign-mac
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: mac-signed
+          path: signed
+      - name: Does macOS accept it?
+        run: |
+          mark="0083;$(printf %x "$(date +%s)");Safari;"
+          xattr -w com.apple.quarantine "$mark" signed/transfuse-mac-arm64.dmg
+          spctl -a -vv -t open --context context:primary-signature signed/transfuse-mac-arm64.dmg
+          hdiutil attach -nobrowse -readonly -mountpoint "$RUNNER_TEMP/disk" signed/transfuse-mac-arm64.dmg
+          mkdir -p build/zip
+          cp -R "$RUNNER_TEMP/disk/Transfuse.app" build/
+          hdiutil detach "$RUNNER_TEMP/disk"
+          ditto -x -k signed/transfuse-mac-arm64.zip build/zip
+          for app in build/Transfuse.app build/zip/Transfuse.app; do
+            xattr -rw com.apple.quarantine "$mark" "$app"
+            spctl -a -vv -t exec "$app" 2>&1 | tee answer.txt
+            grep -q "source=Notarized Developer ID" answer.txt
+            xcrun stapler validate "$app"
+          done
+          diff -r build/Transfuse.app build/zip/Transfuse.app
+          xattr -rd com.apple.quarantine build/Transfuse.app
+      - name: Use it
+        run: |
+          python3 tests/scripts.py build/Transfuse.app/Contents/MacOS/transfuse-scripts
+          nohup python3 tests/server.py >/dev/null 2>&1 &
+          for i in $(seq 60); do curl -sS -m 5 localhost:8765/seen && break; sleep 1; done
+          bash tests/drive-mac.sh "$PWD/build/Transfuse.app" "$PWD/build/mac"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mac-signed-pictures
+          path: build/*.png
+
+  draft:
+    needs: use-signed-mac
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
@@ -42,10 +160,11 @@ jobs:
       - name: Take the files of the release
         run: |
           mkdir files
-          for name in mac-arm64.zip windows-x86_64.zip windows-x86_64-setup.exe windows-x86_64.msi \
+          for name in windows-x86_64.zip windows-x86_64-setup.exe windows-x86_64.msi \
             linux-x86_64.tar.gz linux-x86_64.deb linux-x86_64.rpm linux-x86_64.AppImage; do
             cp all/*/"transfuse-$name" files/
           done
+          cp all/mac-signed/transfuse-mac-arm64.dmg all/mac-signed/transfuse-mac-arm64.zip files/
           ls -l files
       - name: Make the draft
         if: github.ref_type == 'tag'

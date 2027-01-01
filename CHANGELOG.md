@@ -14,6 +14,10 @@ Transfuse 0.30.0 runs scripts before and after a request, and notices a typed pa
 - **0.30.0:** Scripts. Open a request, click Scripts, and write JavaScript that runs before it is sent or after its reply. It uses the same `pm` commands as Postman, such as `pm.test`, `pm.expect` and `pm.environment.set`, so you can sign a request or test a reply. Scripts come along in an import from Postman, and stay off until you read them and turn them on for that collection. A script can send another request with `pm.sendRequest`, for example to sign in first, and encrypt with `CryptoJS.AES`. The app lists every request that a script sends. Scripts can't open files. They also run in folders and in `transfuse run`. Packages such as `lodash` aren't there yet. Before, scripts were left out of an import, and a reply could only be tested with checks.
 - **0.30.0:** The app tells you when you typed a password or a token into a request or a variable. Click Keep it private, and the value moves to a private file that git ignores, with a name such as `{{token}}` in its place. Someone who gets the folder from git sees which values are missing and can fill them in privately. Before, only an import did this, so a typed token was easy to commit by accident.
 
+### Changed
+
+- The Mac app is signed and checked by Apple, so it opens like any other app. There is also a `.dmg`: open it and drag Transfuse to Applications. Before, a Mac blocked a downloaded copy the first time, and you had to allow it in System Settings.
+
 ### Fixed
 
 - **0.30.1:** The app no longer writes over a request or variables that another program changed while it was open, such as `git pull` or an editor. It reads the folder again each time you come back to its window, so new and changed requests show up by themselves. If you changed the same request too, it asks which version to keep. Before, it kept showing the old version, and the next thing you typed replaced the newer file without a warning. Thanks to hamidriaz1998 for the report.
