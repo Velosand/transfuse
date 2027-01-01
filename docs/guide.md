@@ -871,6 +871,7 @@ Postman 12.42.3 and Transfuse, on the same machine for each system. The sizes ar
 
 - **Windows** needs Windows 10 or 11 on x64, which come with curl. The app isn't signed, so Windows warns about it.
 - **Linux** needs x64, `curl`, a Vulkan driver, FreeType, HarfBuzz and Fontconfig. Import, Save and choosing files also need `zenity`, and WebSockets and gRPC need `openssl` and `bash`. Text in other languages needs a font that has its letters, such as Noto Sans. For Chinese, Japanese and Korean, use Noto Sans Mono CJK. Colour emoji show as boxes.
+- **The `.flatpak` and the `.snap`** bring what the app needs, or get it from Flathub and the Snap Store. They can only open files in your home folder and on other disks. The snap can't open hidden files and folders that are directly in your home folder, such as `~/.ssh`. Your requests are in `~/Transfuse`, as with the other packages. In a terminal, the command is `flatpak run com.transfuseapp.Transfuse` or `transfuse`, for example for [AI tools](#use-it-from-ai-tools). The snap can use other disks after `sudo snap connect transfuse:removable-media`.
 - The Platforms workflow on GitHub uses the app on both like a person would. It sends requests, opens a WebSocket, makes gRPC calls, pastes a body, copies a reply, imports a collection through the system's file dialog and checks that closing the window saves. We have not tried it on other Windows or Linux computers.
 
 ## Import from Postman
@@ -1003,7 +1004,7 @@ What the button does depends on how you installed the app:
 
 - **Mac, Windows with the installer (`-setup.exe`), and the Linux AppImage:** it says Update to, and the version. Click it. The app gets the new version from GitHub, closes, and opens again as the new version in the same place.
 - **Linux, with the `.deb` or the `.rpm`:** it copies a command. Paste it in a terminal. It asks for your password, because the app is installed for everyone on the computer.
-- **Windows with the `.zip` or the `.msi`, and Linux with the `.tar.gz`:** it opens the download page. To change from the `.zip` to the installer, choose the folder of the old app while installing. Otherwise you have two apps.
+- **Windows with the `.zip` or the `.msi`, and Linux with the `.tar.gz`, the `.flatpak` or the `.snap`:** it opens the download page. To change from the `.zip` to the installer, choose the folder of the old app while installing. Otherwise you have two apps.
 - **A Mac app that you opened from the disk image:** it opens the download page. Drag Transfuse to Applications, and open it from there.
 
 Your requests stay in every case, and what you are typing is kept, as when you close the app.
@@ -1082,7 +1083,7 @@ TRANSFUSE_GRPC="$PWD/tests/grpc" blood test
 
 The app is built without the source lines that a crash would name, because they take 0.2 MB. For a build that names them, take `--strip-blame` out of `tools/bundle.sh`.
 
-To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs` and `tools/pack-linux.sh`. For Linux, `tools/wgpu.sh` builds the graphics library with only what the app uses.
+To build for Windows and Linux, run the Platforms workflow on GitHub and download its files. It also makes the installers, with `tools/setup.nsi`, `tools/setup.wxs`, `tools/pack-linux.sh` and `tools/pack-stores.sh`. For Linux, `tools/wgpu.sh` builds the graphics library with only what the app uses.
 
 ## Make a release
 

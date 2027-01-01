@@ -1,0 +1,20 @@
+name: transfuse
+version: "@VERSION@"
+summary: Small API client that needs no account
+description: |
+  Sends HTTP requests, GraphQL queries, gRPC calls and WebSocket messages, and keeps
+  them as plain files. Imports Postman, Bruno and OpenAPI files.
+license: MIT
+architectures: [@ARCH@]
+base: core24
+confinement: strict
+grade: stable
+apps:
+  transfuse:
+    command: bin/start
+    plugs: [network, network-bind, home, removable-media, desktop, desktop-legacy, wayland, x11, opengl]
+plugs:
+  gpu-2404:
+    interface: content
+    target: $SNAP/gpu-2404
+    default-provider: mesa-2404

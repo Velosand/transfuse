@@ -165,6 +165,86 @@ jobs:
           name: old-linux
           path: build/*.AppImage
 
+  # Packs the Linux app for app stores, installs both packages and uses them.
+  stores:
+    if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'linux'
+    needs: linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: linux
+          path: build
+      - name: Install what this needs
+        run: |
+          echo 'set man-db/auto-update false' | sudo debconf-communicate >/dev/null; sudo rm -f /var/lib/man-db/auto-update
+          export NEEDRESTART_SUSPEND=1
+          sudo find /etc/apt/sources.list.d -type f ! -name 'ubuntu*' -delete
+          for i in 1 2 3; do sudo timeout 60 apt-get update -q && break; done
+          sudo -E timeout 240 apt-get install -yq --no-install-recommends flatpak squashfs-tools libdbus-1-dev libglib2.0-bin libharfbuzz0b libfontconfig1 xkb-data appstream desktop-file-utils \
+            xdg-desktop-portal-gtk xvfb xauth openbox xdotool xclip imagemagick fonts-dejavu-core
+      - name: Pack it
+        run: |
+          sh tools/pack-stores.sh build/transfuse-linux-x86_64.deb
+          nohup python3 tests/server.py >/dev/null 2>&1 &
+          nohup sh tests/grpc/run.sh >/dev/null 2>&1 &
+      - name: Install both
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          (flatpak install --user -y --noninteractive --bundle build/transfuse-linux-x86_64.flatpak; echo $? > flatpak.done) > flatpak.log 2>&1 &
+          sudo snap install --dangerous build/transfuse-linux-x86_64.snap
+          snap connections transfuse
+          wait
+          cat flatpak.log; [ "$(cat flatpak.done)" = 0 ]
+          appstreamcli validate --no-net "$HOME/.local/share/flatpak/exports/share/metainfo/com.transfuseapp.Transfuse.metainfo.xml"
+          desktop-file-validate "$HOME/.local/share/flatpak/exports/share/applications/com.transfuseapp.Transfuse.desktop"
+      # Both use the real home folder, so the tests have a folder in it.
+      - name: Use the Flatpak
+        run: |
+          mkdir -p "$HOME/tmp"
+          cat > "$HOME/tmp/flatpak" <<X
+          #!/bin/sh
+          new=\$HOME
+          HOME=$HOME exec flatpak run --env=HOME="\$new" com.transfuseapp.Transfuse "\$@"
+          X
+          chmod +x "$HOME/tmp/flatpak"
+          export TMPDIR=$HOME/tmp
+          dbus-run-session -- python3 tests/cli.py "$HOME/tmp/flatpak"
+          dbus-run-session -- python3 tests/mcp.py "$HOME/tmp/flatpak"
+          dbus-run-session -- xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-store.sh "$PWD/build/flatpak" flatpak run com.transfuseapp.Transfuse
+          rm -r "$HOME/Transfuse"
+      - name: Use the snap
+        if: ${{ !cancelled() }}
+        run: |
+          # A mock server of the last test can go on in its sandbox.
+          flatpak kill com.transfuseapp.Transfuse || true
+          # The snap asks the system for the home folder, so the test says inside of it which one to use.
+          cat > "$HOME/tmp/snap" <<X
+          #!/bin/sh
+          new=\$HOME
+          HOME=$HOME exec snap run --shell transfuse -c 'SNAP_REAL_HOME=\$0 exec "\$SNAP/bin/start" "\$@"' "\$new" "\$@"
+          X
+          chmod +x "$HOME/tmp/snap"
+          export TMPDIR=$HOME/tmp
+          python3 tests/cli.py "$HOME/tmp/snap"
+          python3 tests/mcp.py "$HOME/tmp/snap"
+          # A snap with a window only starts in the session that systemd keeps for a user.
+          sudo loginctl enable-linger "$USER"
+          export XDG_RUNTIME_DIR=/run/user/$UID DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$UID/bus
+          until [ -S "$XDG_RUNTIME_DIR/bus" ]; do sleep .1; done
+          xvfb-run -a -s '-screen 0 1280x800x24' bash tests/drive-store.sh "$PWD/build/snap" /snap/bin/transfuse
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: stores
+          path: |
+            build/flatpak-*.png
+            build/snap-*.png
+            build/*.flatpak
+            build/*.snap
+
   windows:
     if: inputs.only == 'all' || inputs.only == 'release' || inputs.only == 'windows'
     # The tests and the app run beside each other, each on a machine of its own. A third one builds an old app for update.yml.

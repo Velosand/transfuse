@@ -1,0 +1,8 @@
+#!/bin/sh
+# A snap has a home folder of its own, which nobody looks in. The requests belong in the real one.
+export HOME="${SNAP_REAL_HOME:-$HOME}" XDG_CACHE_HOME="$SNAP_USER_COMMON/.cache"
+export PATH="$SNAP/bin:$PATH" LD_LIBRARY_PATH="$SNAP/lib" XKB_CONFIG_ROOT="$SNAP/share/X11/xkb" FONTCONFIG_PATH="$SNAP/share/fonts"
+# The drivers come from another snap. Without it, commands such as `transfuse run` still work.
+gpu=$SNAP/gpu-2404/bin/gpu-2404-provider-wrapper
+if [ -x "$gpu" ]; then exec "$gpu" "$SNAP/bin/transfuse" "$@"; fi
+exec "$SNAP/bin/transfuse" "$@"

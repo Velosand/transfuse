@@ -135,11 +135,12 @@ jobs:
         run: |
           mkdir files
           for name in windows/transfuse-windows-x86_64.zip windows/transfuse-windows-x86_64-setup.exe windows/transfuse-windows-x86_64.msi \
-            linux/transfuse-linux-x86_64.tar.gz linux/transfuse-linux-x86_64.deb linux/transfuse-linux-x86_64.rpm linux/transfuse-linux-x86_64.AppImage; do
+            linux/transfuse-linux-x86_64.tar.gz linux/transfuse-linux-x86_64.deb linux/transfuse-linux-x86_64.rpm linux/transfuse-linux-x86_64.AppImage \
+            stores/transfuse-linux-x86_64.flatpak stores/transfuse-linux-x86_64.snap; do
             cp "all/$name" files/
           done
           cp all/mac-signed-*/transfuse-mac-*.dmg all/mac-signed-*/transfuse-mac-*.zip files/
-          [ "$(ls files | wc -l)" = 11 ]
+          [ "$(ls files | wc -l)" = 13 ]
           ls -l files
       - name: Sign the list
         env:
