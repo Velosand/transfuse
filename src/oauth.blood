@@ -81,8 +81,8 @@ pub fn signed(folder: str, r: Request, now: i64) -> (Request, Option<Wanted>) ne
         let out = r.clone()
         if value_in(pairs, "add_to") == "query" {
             out.headers = with_sign_in(r.headers, .None, [])
-            let mark = if r.url.contains("?") { "&" } else { "?" }
             let hash = r.url.find("#") ?? r.url.len()
+            let mark = if r.url[0..hash].contains("?") { "&" } else { "?" }
             out.url = "${r.url[0..hash]}${mark}access_token=${escaped(t.access)}${r.url[hash..r.url.len()]}"
         } else {
             let prefix = value_in(pairs, "prefix").trim().clone()
@@ -175,7 +175,9 @@ priv fn SignIn.begin(mut s: SignIn, browser: bool) needs { std.sys.Process, std.
         Pair { name: "code_challenge", value: url_base64(std.crypto.sha256(std.bytes.of_str(s.verifier))) }, Pair { name: "code_challenge_method", value: "S256" }
     ]
     for p in s.extras() { form.push(p.clone()) }
-    s.page = "$page${if page.contains("?") { "&" } else { "?" }}${form_text(form)}"
+    let hash = page.find("#") ?? page.len()
+    let mark = if page[0..hash].contains("?") { "&" } else { "?" }
+    s.page = "${page[0..hash]}${mark}${form_text(form)}${page[hash..page.len()]}"
 }
 
 /// Settings that this app doesn't know, such as `audience`, go to the service as they are.
@@ -342,10 +344,14 @@ priv fn token_from(r: Reply, now: i64) -> Result<Token, str> {
     }
     let refresh = text_of(v, "refresh_token")
     // A line break would become a header of its own.
-    for i in 0..access.len() { if access.byte(i) <= 32 { return .Err("The service sent a token that can't be used.") } }
-    for i in 0..refresh.len() { if refresh.byte(i) <= 32 { refresh = ""; break } }
+    for i in 0..access.len() { let b = access.byte(i); if b <= 32 || b == 127 { return .Err("The service sent a token that can't be used.") } }
+    for i in 0..refresh.len() { let b = refresh.byte(i); if b <= 32 || b == 127 { refresh = ""; break } }
     let for_: Option<f64> = try std.num.parse_f64(text_of(v, "expires_in"))
-    .Ok(Token { key: "", until: now + std.num.min(for_ ?? 3600.0, 315_360_000.0).to_i64(), access, refresh })
+    let ttl: i64 = match for_ {
+        .Some(n) => if n == n && n > 0.0 && n < 1.0e300 { std.num.min(n, 315_360_000.0).to_i64() } else { 3600 }
+        .None => 3600
+    }
+    .Ok(Token { key: "", until: now + ttl, access, refresh })
 }
 
 /// Gets a token while the caller waits, for AI tools. They can't sign in for the user.
