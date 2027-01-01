@@ -1,18 +1,18 @@
-# Opens a pull request each month when a GitHub Action or a Go package of the test server has a new version.
+# Opens a pull request each week when a GitHub Action or a Go package of the test server has a new version.
 # Dependabot doesn't know Blood's packages, so those are updated by hand.
 version: 2
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
-      interval: monthly
+      interval: weekly
     groups:
       actions:
         patterns: ["*"]
   - package-ecosystem: gomod
     directory: /tests/grpc
     schedule:
-      interval: monthly
+      interval: weekly
     groups:
       go:
         patterns: ["*"]
