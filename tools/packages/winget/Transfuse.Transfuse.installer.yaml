@@ -1,0 +1,21 @@
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.installer.1.28.0.schema.json
+
+PackageIdentifier: Transfuse.Transfuse
+PackageVersion: @VERSION@
+MinimumOSVersion: 10.0.0.0
+InstallerType: nullsoft
+Scope: user
+UpgradeBehavior: install
+ProductCode: Transfuse
+ReleaseDate: @DATE@
+ExpectedReturnCodes:
+- InstallerReturnCode: 2
+  ReturnResponse: packageInUse
+InstallationMetadata:
+  DefaultInstallLocation: '%LocalAppData%\Programs\Transfuse'
+Installers:
+- Architecture: x64
+  InstallerUrl: https://github.com/s-kris/transfuse/releases/download/v@VERSION@/transfuse-windows-x86_64-setup.exe
+  InstallerSha256: @SETUP@
+ManifestType: installer
+ManifestVersion: 1.28.0

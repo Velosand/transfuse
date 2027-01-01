@@ -1,0 +1,29 @@
+{
+    "version": "@VERSION@",
+    "description": "A small API client that needs no account. Imports Postman and Bruno collections and OpenAPI files.",
+    "homepage": "https://transfuseapp.com/",
+    "license": "MIT",
+    "architecture": {
+        "64bit": {
+            "url": "https://github.com/s-kris/transfuse/releases/download/v@VERSION@/transfuse-windows-x86_64.zip",
+            "hash": "@ZIP@"
+        }
+    },
+    "bin": "Transfuse.exe",
+    "shortcuts": [
+        [
+            "Transfuse.exe",
+            "Transfuse"
+        ]
+    ],
+    "checkver": {
+        "github": "https://github.com/s-kris/transfuse"
+    },
+    "autoupdate": {
+        "architecture": {
+            "64bit": {
+                "url": "https://github.com/s-kris/transfuse/releases/download/v$version/transfuse-windows-x86_64.zip"
+            }
+        }
+    }
+}
